@@ -1,0 +1,1 @@
+o gabriel é mó otário

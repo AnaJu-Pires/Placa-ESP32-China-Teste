@@ -1,0 +1,282 @@
+# Cafeteira de cápsula com FreeRTOS na placa GRUSEMB
+
+Etapa 2 de Sistemas Embarcados: aplicação com RTOS rodando na placa fabricada.
+
+O firmware transforma a placa numa cafeteira de cápsula (inspirada na Nespresso). Ele aquece o
+"thermoblock", pressuriza a cápsula, extrai o café com vazão em mL/s, desconta água e cápsulas
+de um estoque salvo na flash e mostra tudo no OLED com desenhos e animações. A base é o projeto
+`cafeteira-esp32-adaptada`, reescrito em FreeRTOS com uma task por periférico e usando **todos**
+os periféricos da placa.
+
+- **Plataforma:** ESP32 DevKit 38 pinos (ESP32-WROOM-32), ESP-IDF v5.5.6, FreeRTOS
+- **Branch:** `firmware-cafeteira-rtos` (o firmware de teste continua em `firmware-teste-perifericos`)
+- **Telas do OLED:** `docs/telas_oled.png` (geradas a partir do próprio código de desenho)
+
+---
+
+## 1. A placa: o que tem e para que a cafeteira usa
+
+| Bloco da placa | Componentes | GPIO | Papel na cafeteira |
+|---|---|---|---|
+| 3 LEDs | D2, D3, D4 com R3–R5 (220 Ω) | 26, 27, 14 | Status: pronta, aquecendo, barra de progresso do café, erro |
+| Buzzer ativo 5 V | BZ1 acionado por Q2 (BC337) via R6 | 13 | Sons: ligar, pronta, café pronto, erro, cancelar |
+| Relé 12 V | K1, optoacoplador U6 (PC817), Q3, diodo D6 | 19 | **Resistência do aquecedor** (termostato liga/desliga) |
+| Saída PWM de potência | U1 (PC817) + MOSFET Q1, borne J5, fusível F2 | 32 | **Bomba d'água**: duty proporcional à vazão em mL/s |
+| Botão 1 | SW1 com pull-up R14 (10 kΩ) | 23 | Liga/desliga, cancela o café, 3 s abre a manutenção |
+| Botão 2 | SW2 com pull-up R15 (10 kΩ) | 18 | Faz o café, põe na fila, confirma reposição, 1,2 s troca a página |
+| Chave DIP | SW3 com pull-up R16 (10 kΩ) | 4 | **Chave geral**: OFF desliga tudo na hora, ON liga |
+| Potenciômetro | RV1, no ADC1 canal 6 | 34 | Escolhe a receita; durante o café ajusta a vazão |
+| Sensor DHT11 | U2 com pull-up R1 (4k7) | 25 | Temperatura ambiente = temperatura inicial da água |
+| Display OLED 0,96" | U3 SSD1306 128x64, endereço 0x3C | SDA 21 / SCL 22 | Telas, carinhas, xícara animada, informações |
+| Conectores I2C extras | J2 e J3 (pull-ups R2 e R13, 4k7) | 21 / 22 | Mesmo barramento do OLED (aparecem na varredura) |
+| UART externa | J4 (TX pino 3, RX pino 4) | 17 / 16 | Telemetria CSV e comandos de texto (115200 8N1) |
+
+**Detalhes de hardware que valem citar:**
+
+- **Isolação por optoacoplador:** o relé e o MOSFET ficam do lado de 12–18 V. O ESP32 só acende o
+  LED interno do PC817, então um surto na carga não volta para o microcontrolador.
+- **Diodo de roda livre (D6) no relé:** a bobina é indutiva. Quando o transistor corta, o diodo
+  absorve o pico de tensão.
+- **PWM a 200 Hz:** o PC817 é lento para desligar (dezenas de µs). Frequência baixa evita que o
+  MOSFET fique muito tempo na região linear e esquente.
+- **Entradas com pull-up de 10 kΩ:** botão apertado ou chave em ON leva o pino a 0 V. O firmware
+  também liga o pull-up interno, por segurança.
+- **GPIO34 só entrada:** é um pino exclusivo de ADC, ideal para o potenciômetro.
+- **Alimentação:** pelo USB só existe 3,3 V para a lógica, então LEDs, botões, POT, DHT11, OLED e
+  UART funcionam. **Buzzer, relé e PWM só funcionam com a fonte de bancada (15–18 V).**
+
+---
+
+## 2. Arquitetura do firmware
+
+```
+components/              drivers (um por periférico, configuração por gpio_config_t / structs do IDF)
+  placa_pinos/           mapa de pinos (único lugar onde os GPIOs aparecem)
+  leds/ botoes/ buzzer/ rele/ carga_pwm/ potenciometro/ dht11/ oled/ uart_ext/
+main/
+  main.c                 cria os recursos do RTOS, configura os drivers e cria as tasks
+  config_cafeteira.h     todos os números (receitas, vazões, temperaturas, tempos)
+  cafeteira.c/.h         estado compartilhado + mutex, filas e semáforo
+  estoque.c/.h           água, cápsulas e estatísticas na flash (NVS)
+  tasks/task_*.c         uma task por periférico + a máquina de estados
+  ui/desenhos.c          xícara, carinhas, termômetro, manômetro, ícones
+  ui/telas.c             uma função de desenho por tela
+```
+
+Os drivers em `components/` são os mesmos do firmware de teste que a Ana já validou na placa.
+O driver do OLED ganhou primitivas gráficas: pixel, linha (Bresenham), círculo (ponto médio),
+retângulo, bitmap e texto em escala 1, 2 ou 3. A fonte também ganhou o símbolo de grau.
+
+### 2.1 As 10 tasks
+
+| Task | Prioridade | Período | O que faz |
+|---|---|---|---|
+| `task_botoes` | 4 | 10 ms | Debounce de BT1, BT2 e chave DIP; detecta clique curto e pressão longa; manda eventos para a fila |
+| `task_maquina` | 3 | evento ou 50 ms | Máquina de estados: decide tudo e escreve no estado compartilhado |
+| `task_potenciometro` | 3 | 50 ms | Média de 16 leituras do ADC, sem a maior e a menor |
+| `task_dht11` | 3 | 2 s | Lê temperatura e umidade ambiente (protocolo de 1 fio por software) |
+| `task_aquecedor` | 2 | 100 ms | Modelo térmico do bloco + termostato no relé K1 |
+| `task_bomba` | 2 | 50 ms | Aplica o PWM da bomba no J5 com rampa (soft start) |
+| `task_leds` | 2 | 50 ms | Padrões dos 3 LEDs conforme o estado |
+| `task_buzzer` | 2 | aperiódica | Bloqueada na fila de sons; toca o ritmo pedido |
+| `task_uart_ext` | 1 | 100 ms / 1 s | Recebe comandos e envia telemetria pelo J4 |
+| `task_oled` | 1 | 100 ms ou semáforo | Desenha a tela (cerca de 10 quadros por segundo) |
+
+**Por que essas prioridades:** entrada do usuário (4) nunca pode ser perdida. O controle (3)
+decide logo depois. Os atuadores (2) aplicam a decisão. A interface (1) é a mais demorada,
+porque a transferência I2C de um quadro leva uns 25 ms, e pode esperar.
+
+As tasks periódicas usam `vTaskDelayUntil`, que mantém o período exato sem acumular atraso.
+
+### 2.2 Comunicação entre tasks (mecanismos do FreeRTOS)
+
+| Mecanismo | Nome | De → para | Por quê |
+|---|---|---|---|
+| **Mutex** | `xMutexEstado` | todas | Protege a struct `cafeteira_t`. Cada campo tem **uma task dona** que escreve; as outras só leem |
+| **Fila** | `xFilaEventos` (10) | botões, chave e UART → máquina | Nenhum clique se perde, mesmo se a máquina estiver ocupada. A máquina dorme na fila |
+| **Fila** | `xFilaSons` (6) | qualquer task → buzzer | Quem pede o som não espera o som terminar |
+| **Semáforo binário** | `xSemaforoTela` | máquina → OLED | Ao apertar um botão a tela atualiza na hora, sem esperar o próximo quadro |
+
+A `task_oled` e a `task_leds` **copiam** o estado com o mutex (alguns microssegundos) e desenham
+com a cópia. Assim o mutex nunca fica preso durante os ~25 ms do I2C.
+
+A `task_maquina` nunca escreve em GPIO. Ela só decide, por exemplo "aquecimento ligado" ou
+"bomba a 50 %". O relé, o PWM, os LEDs e o buzzer são aplicados pelas tasks de cada periférico.
+Isso é o desacoplamento que o RTOS permite.
+
+---
+
+## 3. Máquina de estados
+
+```
+DESLIGADA --BT1 ou chave ON--> AQUECENDO --chegou a 86 °C--> PRONTA --BT2--> PREPARANDO
+PREPARANDO --terminou--> CAFE PRONTO --4 s--> PRONTA
+PREPARANDO --BT1--> PRONTA (cancelado)
+PRONTA --BT2 sem água ou cápsula--> ERRO --repôs--> PRONTA
+AQUECENDO / PRONTA / ERRO --BT1 3 s--> MANUTENCAO --BT1 3 s--> PRONTA ou AQUECENDO
+qualquer estado --chave DIP OFF, BT1 ou 90 s parada--> DESLIGADA
+```
+
+| Estado | LEDs | OLED |
+|---|---|---|
+| Desligada | LED1 dá uma piscadinha a cada 3 s | Carinha dormindo com "Zzz", ambiente do DHT11 ou bloco esfriando |
+| Aquecendo | LED1 pisca devagar, LED2 fixo se tem café na fila | Termômetro enchendo, temperatura grande, barra, tempo restante, temperatura inicial (DHT11), carinha concentrada suando |
+| Pronta | LED1 fixo | Carinha feliz que pisca, receita, volume, vazão, xícara com fumaça, seletor das 3 receitas, água e cápsulas |
+| Preparando | Barra de progresso LED1 → LED2 → LED3 | Manômetro subindo (pressurizando); depois gotas caindo e a xícara enchendo, mL, mL/s, pressão, PWM |
+| Café pronto | Os 3 piscam juntos | Carinha sorrindo e com olhos de coração, corações subindo da xícara, número do café |
+| Erro | LED3 fixo | Carinha triste chorando e o motivo (falta água, falta cápsula ou falha na flash) |
+| Manutenção | LED1 (água) ou LED2 (cápsulas) piscando | Tanque com ondinha ou cápsulas, quantidade escolhida no POT |
+
+Páginas extras (BT2 segurado por 1,2 s, nos estados desligada, aquecendo, pronta e erro):
+**Estoque** (quantos cafés de cada tipo ainda dá para fazer), **Sensores** (DHT11, bloco, relé,
+PWM, POT, chave), **Estatísticas** (cafés feitos, água usada, tempo ligada, auto-off, UART) e
+**FreeRTOS** (número de tasks, heap livre e mínimo, uptime, tick, pilha livre da task do OLED).
+
+---
+
+## 4. O que melhorou em relação ao projeto original
+
+| Antes (`cafeteira-esp32-adaptada`) | Agora |
+|---|---|
+| Um loop único em `app_main` a cada 20 ms | 10 tasks FreeRTOS, mutex, 2 filas e semáforo binário |
+| Temperatura só pelo tempo, ambiente fixo em 25 °C | Modelo térmico com o **DHT11**: o bloco parte da temperatura ambiente medida e esfria até ela |
+| Aquecimento só simulado | **Relé K1** como resistência real, com termostato e histerese (84–86 °C) |
+| Vazão fixa de 2 mL/s | Vazão em **mL/s** por receita (1,5 / 2,0 / 2,5), com rampa, ajustável no POT durante o preparo, aplicada como **PWM** no J5 |
+| 2 receitas (curto e longo) | 3 receitas: ristretto 25 mL, espresso 40 mL, lungo 110 mL |
+| Informação só no monitor serial | OLED com 7 telas animadas e 4 páginas de informação |
+| BT1 liga/desliga | BT1 **e** chave geral DIP (OFF corta tudo na hora, inclusive no meio do café) |
+| Buzzer passivo com notas | Buzzer ativo com ritmos diferentes por evento, numa task própria |
+| Sem comunicação externa | Telemetria CSV e comandos pela UART do J4 |
+| Só estoque na flash | Estoque e estatísticas (cafés feitos, água usada) na NVS |
+| Botões lidos no loop com espera | Debounce por tempo, sem `vTaskDelay` no meio (nenhum clique se perde) |
+
+Mantido do original: estoque na NVS gravado a cada 10 mL, recuperação se a placa reiniciar no
+meio do café, fila de café durante o aquecimento, religar quente sem esperar e desligamento por
+inatividade.
+
+---
+
+## 5. Detalhes técnicos que o professor pode perguntar
+
+### 5.1 Temperatura: como o DHT11 entra
+
+A placa não tem sensor na água, então a temperatura do bloco é calculada na `task_aquecedor` a
+cada 100 ms (método de Euler, passo de 0,1 s):
+
+```
+dT/dt = 2,8·relé  −  0,004·(T − T_ambiente)  −  0,6·vazão
+        resistência   perda para o ambiente     água fria passando
+```
+
+- **T_ambiente vem do DHT11.** Quando a placa liga, o bloco começa na temperatura ambiente
+  medida. É a "temperatura inicial da água" no modo aquecendo, e aparece na tela como
+  "agua ini 24°C DHT11".
+- A `task_maquina` espera a primeira leitura do DHT11 (até 5 s) antes de aceitar o "liga".
+- Num dia frio o aquecimento demora mais, e num dia quente demora menos. De 24 °C até 86 °C leva
+  cerca de 23 s, igual à Essenza Mini.
+- Desligada, o bloco esfria pela lei de Newton até o ambiente. Religar logo depois aquece mais
+  rápido.
+- Se o DHT11 falhar, usa 25 °C e a página de sensores mostra o número de falhas.
+
+### 5.2 Termostato no relé
+
+- Esquentando: relé ligado direto até 86 °C.
+- Depois, **histerese**: desliga em 86 °C e só religa abaixo de 84 °C. Sem histerese o relé
+  ficaria ligando e desligando sem parar perto do alvo, o que gasta o contato.
+- Durante o café a água fria derruba a temperatura, e o relé liga para compensar. Dá para ouvir o
+  clique e ver a chama no topo do OLED.
+
+### 5.3 Vazão em mL/s e a bomba (PWM)
+
+- Cada receita tem uma vazão nominal: ristretto 1,5, espresso 2,0 e lungo 2,5 mL/s.
+- O volume é a **integral da vazão no tempo**: `volume += vazão × dt`, a cada 50 ms.
+- A vazão real sobe e desce em rampa (2 mL/s²), como a inércia de uma bomba.
+- **POT durante o preparo:** se o potenciômetro for girado mais de 10 %, ele assume a vazão
+  (0,5 a 4,0 mL/s) e o OLED mostra "POT". A margem de 10 % evita que o ruído do ADC mexa na
+  vazão sozinho.
+- O PWM no J5 é proporcional: 4,0 mL/s = 100 %, 2,0 mL/s = 50 %. A `task_bomba` ainda faz uma
+  rampa de 5 % a cada 50 ms (soft start).
+- Antes da primeira gota há 5 s de pressurização. O manômetro do OLED sobe até 15 bar e a bomba
+  fica a 60 %.
+
+### 5.4 Flash (NVS)
+
+- Água, cápsulas, "preparo em andamento" e estatísticas ficam em **um único registro** (blob) com
+  número de versão.
+- O estoque da RAM só muda **depois** que a gravação deu certo. Se a flash falhar, a máquina
+  trava em erro, porque não dá para garantir o estoque.
+- Durante o café grava a cada 10 mL, para poupar a flash. Se a placa reiniciar no meio do café, a
+  conta da água erra menos de 10 mL e o café é descartado.
+
+### 5.5 Botões sem perder clique
+
+O firmware de teste usava `vTaskDelay` dentro do debounce. Agora o debounce é **por tempo**: a
+leitura precisa ficar estável por 40 ms. A task nunca dorme no meio, então dá para medir pressão
+longa (BT1 3 s, BT2 1,2 s) e nenhum aperto se perde.
+
+### 5.6 OLED
+
+- Buffer de 1 KB na RAM (128x64 pixels, 1 bit cada). Só a `task_oled` mexe nele.
+- Todos os desenhos são feitos com primitivas: círculo pelo algoritmo do ponto médio, linha por
+  Bresenham, arcos com seno e cosseno (boca das carinhas e manômetro) e bitmaps pequenos (gota,
+  cápsula, chama, coração).
+- As animações usam o contador de quadros: fumaça com uma onda de 8 passos, gotas caindo na
+  velocidade da vazão, carinha piscando, "Zzz" subindo, lágrima escorrendo, corações.
+- Avisos rápidos (por exemplo "Café na fila!") aparecem no rodapé em letras invertidas por 2 s.
+
+### 5.7 UART no J4
+
+- A cada 1 s envia uma linha CSV:
+  `t_ms;estado;cafe;bloco_C;amb_C;umid;rele;vol_mL;alvo_mL;vazao_mL_s;pwm;agua_mL;caps`.
+  Dá para abrir num conversor USB-serial e plotar a curva de aquecimento no PC.
+- Aceita os comandos `LIGA`, `DESLIGA`, `CAFE`, `CANCELA` e `STATUS`. Eles viram eventos na
+  mesma fila dos botões: a máquina não sabe se o pedido veio do botão ou da serial.
+
+---
+
+## 6. Como usar
+
+| Controle | Função |
+|---|---|
+| Chave DIP | Chave geral: ON liga a cafeteira, OFF desliga tudo na hora (cancela o café) |
+| BT1 curto | Liga / desliga. Durante o café, cancela. Na manutenção, troca entre água e cápsulas |
+| BT1 por 3 s | Entra ou sai da manutenção |
+| BT2 curto | Faz o café. Aquecendo, põe na fila (ou tira). Na manutenção, confirma a reposição |
+| BT2 por 1,2 s | Troca a página de informações do OLED |
+| Potenciômetro | Escolhe ristretto, espresso ou lungo. Durante o café, ajusta a vazão. Na manutenção, a quantidade |
+
+A máquina desliga sozinha depois de 90 s sem uso, menos enquanto aquece ou prepara. O OLED
+mostra a contagem nos últimos 30 s.
+
+## 7. Roteiro para a apresentação (5 minutos)
+
+1. Ligue com a **fonte de bancada** e o USB. A tela de abertura mostra a xícara enchendo e os
+   LEDs fazem o autoteste.
+2. Mostre a carinha dormindo com a temperatura e a umidade do DHT11.
+3. Chave DIP em ON: a máquina liga com 3 bipes e entra em **aquecendo**. Mostre o termômetro, a
+   temperatura inicial vinda do DHT11 e o relé ligado (clique e chama no OLED).
+4. Aperte BT2 durante o aquecimento: o café vai para a **fila** (LED2 acende) e começa sozinho
+   quando chegar a 86 °C.
+5. No preparo, mostre o manômetro, depois as gotas e a xícara enchendo. **Gire o POT** para mudar
+   a vazão em mL/s e veja o PWM no J5 mudar (multímetro ou carga ligada).
+6. Café pronto: carinha apaixonada, corações e LEDs piscando.
+7. Segure BT2 para passar as páginas: estoque, sensores, estatísticas e **FreeRTOS** (tasks e heap).
+8. Faça um lungo até faltar água: tela de **erro** com a carinha triste. Segure BT1 3 s, reponha
+   água e cápsulas com o POT e o BT2, e segure BT1 de novo para sair.
+9. No meio de um café, passe a **chave DIP para OFF**: tudo desliga na hora e só a água usada é
+   descontada.
+10. Reinicie a placa: o estoque e o número de cafés continuam (NVS).
+
+## 8. Compilar e gravar
+
+```bash
+idf.py set-target esp32      # só na primeira vez
+idf.py build
+idf.py -p /dev/ttyUSB0 flash monitor     # no Windows: -p COM3
+```
+
+O monitor serial mostra cada troca de estado, a extração a cada 10 mL e o estoque.
+Para apagar o estoque e as estatísticas: `idf.py -p /dev/ttyUSB0 erase-flash`.
+
+Todos os parâmetros (receitas, vazões, temperaturas, tempos) estão em `main/config_cafeteira.h`.
+Os pinos estão só em `components/placa_pinos/include/placa_pinos.h`.

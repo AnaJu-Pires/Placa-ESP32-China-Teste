@@ -53,23 +53,31 @@ void cafeteira_redesenhar(void){
 }
 
 const char *cafe_nome(tipo_cafe_t cafe){
-    static const char *nomes[] = { "RISTRETTO", "ESPRESSO", "LUNGO" };
+    static const char *nomes[] = { "RISTRETTO", "ESPRESSO", "LUNGO", "AGUA QUENTE" };
     return nomes[cafe];
 }
 
 int cafe_volume_ml(tipo_cafe_t cafe){
-    static const int volumes[] = { RISTRETTO_ML, ESPRESSO_ML, LUNGO_ML };
+    static const int volumes[] = { RISTRETTO_ML, ESPRESSO_ML, LUNGO_ML, AGUA_QUENTE_ML };
     return volumes[cafe];
 }
 
 float cafe_vazao_ml_s(tipo_cafe_t cafe){
     static const int vazoes[] = { RISTRETTO_VAZAO_DECIMOS, ESPRESSO_VAZAO_DECIMOS,
-                                  LUNGO_VAZAO_DECIMOS };
+                                  LUNGO_VAZAO_DECIMOS, AGUA_QUENTE_VAZAO_DECIMOS };
     return vazoes[cafe] / 10.0f;
 }
 
+int cafe_capsulas(tipo_cafe_t cafe){
+    return cafe == CAFE_AGUA_QUENTE ? 0 : 1;
+}
+
+bool cafe_pressuriza(tipo_cafe_t cafe){
+    return cafe != CAFE_AGUA_QUENTE;
+}
+
 const char *estado_nome(estado_maquina_t estado){
-    static const char *nomes[] = { "DESLIGADA", "AQUECENDO", "PRONTA", "PREPARANDO",
+    static const char *nomes[] = { "DESLIGADA", "ECONOMIA", "AQUECENDO", "PRONTA", "PREPARANDO",
                                    "CAFE PRONTO", "ERRO", "MANUTENCAO" };
     return nomes[estado];
 }

@@ -3,11 +3,12 @@
  * Periódica: 10 ms. Debounce por tempo (sem vTaskDelay no meio, nada é perdido) e
  * detecção de clique curto x pressão longa. Cada ação vira um evento na xFilaEventos.
  *
- *   BT1 curto  -> liga / desliga (cancela o café durante o preparo)
+ *   (o significado de cada evento é decidido pela task_maquina)
+ *   BT1 curto  -> próxima página do OLED / cancela o café / troca item na manutenção
  *   BT1 3 s    -> entra / sai da manutenção
- *   BT2 curto  -> prepara o café (ou põe na fila / confirma reposição)
- *   BT2 1,2 s  -> troca a página de informações do OLED
- *   Chave DIP  -> chave geral: OFF desliga tudo na hora, ON liga a cafeteira
+ *   BT2 curto  -> faz a receita (ou põe na fila / confirma reposição)
+ *   BT2 1,5 s  -> receita dupla
+ *   Chave DIP  -> chave geral: ON liga, OFF desliga tudo na hora
  */
 #include <stdio.h>
 #include <stdbool.h>

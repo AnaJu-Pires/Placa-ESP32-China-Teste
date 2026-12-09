@@ -56,10 +56,9 @@ static void configurar_perifericos(void){
 void app_main(void){
     printf("\n=============================================\n");
     printf(" CAFETEIRA RTOS - PLACA GRUSEMB\n");
-    printf(" BT1: liga/desliga (3 s: manutencao)\n");
-    printf(" BT2: cafe (1,2 s: troca pagina do OLED)\n");
-    printf(" POT: receita / vazao durante o preparo\n");
-    printf(" DIP: chave geral\n");
+    printf(" DIP: liga/desliga | POT: receita / vazao\n");
+    printf(" BT2: cafe (1,5 s: duplo)\n");
+    printf(" BT1: pagina / cancela (3 s: manutencao)\n");
     printf("=============================================\n");
 
     // 1) Recursos do RTOS antes de qualquer task (mutex, filas e semáforo)

@@ -16,13 +16,16 @@
 
 // ---------------- receitas (escolhidas pelo potenciômetro) ----------------
 // volume em mL e vazão nominal da bomba em mL/s (décimos para evitar float no config)
-#define RECEITA_QTD               3
+// BT2 segurado faz a receita DUPLA: dobro de água e de cápsulas.
+#define RECEITA_QTD               4
 #define RISTRETTO_ML              25
 #define RISTRETTO_VAZAO_DECIMOS   15   // 1,5 mL/s -> ~17 s de extração
 #define ESPRESSO_ML               40
 #define ESPRESSO_VAZAO_DECIMOS    20   // 2,0 mL/s -> 20 s (igual ao projeto original)
 #define LUNGO_ML                  110
 #define LUNGO_VAZAO_DECIMOS       25   // 2,5 mL/s -> 44 s
+#define AGUA_QUENTE_ML            150  // água para chá: sem cápsula e sem pressurizar
+#define AGUA_QUENTE_VAZAO_DECIMOS 30   // 3,0 mL/s -> 50 s
 
 // ---------------- extração ----------------
 #define PRE_INFUSAO_MS       5000   // bomba pressurizando a cápsula antes da 1ª gota
@@ -47,9 +50,17 @@
 // ---------------- botões, chave e inatividade ----------------
 #define DEBOUNCE_MS          40
 #define BT1_LONGO_MS         3000   // BT1 segurado: manutenção
-#define BT2_LONGO_MS         1200   // BT2 segurado: troca a página de informações
-#define TIMEOUT_INATIVO_MS   90000  // desliga sozinha após 90 s parada
+#define BT2_LONGO_MS         1500   // BT2 segurado: receita dupla
+#define TIMEOUT_INATIVO_MS   90000  // entra no modo economia após 90 s parada
+#define PAGINA_VOLTA_MS      20000  // página de informação volta para a principal sozinha
 #define CAFE_PRONTO_TELA_MS  4000   // tela de comemoração depois do café
+
+// ---------------- LEDs coloridos da placa ----------------
+// Índice de cada cor no driver de LEDs (0 = LED1/GPIO26, 1 = LED2/GPIO27, 2 = LED3/GPIO14).
+// Se na sua placa a ordem das cores for outra, troque só estes três números.
+#define LED_VERMELHO         0
+#define LED_VERDE            1
+#define LED_AZUL             2
 
 // ---------------- potenciômetro ----------------
 #define POT_ESCALA           4096
@@ -59,7 +70,9 @@
 // ---------------- conferências em tempo de compilação ----------------
 _Static_assert(AGUA_INICIAL_ML <= AGUA_MAX_ML, "agua inicial acima do tanque");
 _Static_assert(CAPSULAS_INICIAIS <= CAPSULAS_MAX, "capsulas iniciais demais");
-_Static_assert(LUNGO_ML <= AGUA_MAX_ML, "receita maior que o tanque");
+_Static_assert(2 * AGUA_QUENTE_ML <= AGUA_MAX_ML, "receita dupla maior que o tanque");
+_Static_assert(2 * LUNGO_ML <= AGUA_MAX_ML, "receita dupla maior que o tanque");
+_Static_assert(2 <= CAPSULAS_MAX, "receita dupla precisa de 2 capsulas");
 _Static_assert(VAZAO_MAX_DECIMOS > VAZAO_MIN_DECIMOS, "faixa de vazao invertida");
 _Static_assert(LUNGO_VAZAO_DECIMOS <= VAZAO_MAX_DECIMOS, "vazao acima da bomba");
 _Static_assert(AMOSTRAS_ADC > 2, "a media descarta 2 amostras");

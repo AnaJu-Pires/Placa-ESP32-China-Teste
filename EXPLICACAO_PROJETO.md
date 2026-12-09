@@ -533,3 +533,183 @@ xSemaforoTela = xSemaphoreCreateBinary();                             // máquin
   botão ou do computador. Isso é o desacoplamento do RTOS."
 - "Se eu tirar a fonte, como hoje, o código não muda nada: só falta energia do lado de potência."
 
+
+---
+
+## 10. Tour pelo código no VS Code (apresentação com perguntas do professor)
+
+A apresentação é feita com o VS Code aberto, passeando pelos arquivos enquanto o professor
+pergunta. Esta seção é o roteiro: a ordem dos arquivos, o que mostrar em cada um, o que falar
+e as perguntas prováveis com a resposta curta.
+
+### 10.0 Atalhos do VS Code para achar tudo rápido
+
+| Atalho | Para quê |
+|---|---|
+| `Ctrl+P` | Abrir arquivo pelo nome (ex.: `task_maquina`) |
+| `Ctrl+Shift+O` | Lista as funções **do arquivo aberto** (ex.: digite `tratar_evento`) |
+| `Ctrl+T` | Procura uma função **em todo o projeto** |
+| `F12` ou `Ctrl+clique` | Ir para a definição (ex.: clicar em `cafeteira_tocar`) |
+| `Alt+←` | Voltar para onde estava |
+| `Shift+F12` | Todas as referências (ex.: "quem usa `xFilaEventos`?") |
+| `Ctrl+Shift+F` | Buscar texto no projeto (ex.: `cafeteira_bloquear`) |
+| `Ctrl+=` | Aumentar a fonte para o professor enxergar |
+
+**Antes de começar:** feche todas as abas, abra a pasta do repositório, aumente a fonte, deixe
+um terminal com o monitor serial (`idf.py -p COMx monitor`) e a placa já gravada e ligada.
+
+### 10.1 Ordem do tour (do geral para o específico)
+
+**1) Árvore de pastas (Explorer).** Mostre `components/` (um driver por periférico),
+`main/tasks/` (uma task por periférico), `main/ui/` (telas do OLED), `main/cafeteira.c/.h`
+(estado e recursos do RTOS) e `main/config_cafeteira.h` (parâmetros).
+- *Fale:* "Separamos **driver** (como conversar com o hardware) de **task** (quando e por quê).
+  A task nunca mexe em registrador; o driver nunca decide nada."
+- *Pergunta provável:* "Por que `components`?" → "É o sistema de componentes do ESP-IDF: cada
+  pasta tem seu `CMakeLists.txt` e vira uma biblioteca reaproveitável. O driver do DHT11 serve
+  para qualquer projeto."
+
+**2) `components/placa_pinos/include/placa_pinos.h`.** O mapa de GPIOs da placa, num só lugar.
+- *Fale:* "Todos os pinos estão aqui. Se a placa mudar, só este arquivo muda."
+- *Perguntas:* "Por que o POT no 34?" → "É ADC1 (o ADC2 conflita com o Wi-Fi) e o 34 é só
+  entrada, sem pull interno, ideal para analógico." · "Algum pino de strapping?" → "Não: os
+  strapping do ESP32 são 0, 2, 5, 12 e 15 e não usamos nenhum."
+
+**3) `main/main.c` → `app_main`.** A ordem: `cafeteira_criar_recursos()` →
+`configurar_perifericos()` → 10× `xTaskCreate`.
+- *Fale:* "Primeiro criamos mutex, filas e semáforo; depois configuramos os drivers por struct;
+  por último as tasks, com prioridade 4 para entradas, 3 controle, 2 atuadores, 1 interface."
+- *Perguntas:* "Por que criar os recursos antes?" → "Se uma task usar uma fila que ainda não
+  existe, o sistema trava; o `configASSERT` garante que tudo foi criado." · "Por que o OLED
+  tem a menor prioridade?" → "Um quadro leva ~25 ms no I2C; ele pode esperar, o botão não." ·
+  "O que acontece com o `app_main` depois?" → "Ele retorna e a task principal é apagada; quem
+  roda são as 10 tasks."
+
+**4) `main/cafeteira.h`.** Mostre os `enum` (`EST_...`, `EVT_...`) e a struct `cafeteira_t`.
+- *Fale:* "Este é o estado compartilhado. Toda task lê ou escreve aqui, sempre com o mutex."
+- *Pergunta:* "Quem escreve cada campo?" → "Os comentários da struct dizem a task dona de cada
+  grupo de campos" (mostrar o `// task_maquina` acima dos campos).
+
+**5) `main/cafeteira.c`** (`Ctrl+Shift+O`): `cafeteira_criar_recursos`,
+`cafeteira_bloquear`/`cafeteira_liberar`, `cafeteira_copiar`, `cafeteira_enviar_evento`,
+`cafeteira_tocar`, `cafeteira_redesenhar`.
+- *Fale:* "Todas as primitivas do RTOS ficam escondidas atrás dessas funções pequenas."
+- *Perguntas:* "Mutex ou semáforo binário, qual a diferença?" → "Mutex tem dono e herança de
+  prioridade, serve para proteger dado. O binário não tem dono, serve para sinalizar; usamos
+  para acordar o OLED." · "Por que `xQueueSend` com timeout 0?" → "Quem envia nunca trava; se a
+  fila estiver cheia, o evento é descartado." · "Por que copiar o estado?" → "Os leitores
+  seguram o mutex só durante a cópia e desenham a partir dela, sem bloquear ninguém."
+
+**6) `main/tasks/task_botoes.c`:** `debounce`, `atualizar_botao`, `task_botoes`.
+- *Fale:* "Polling a cada 10 ms com `vTaskDelayUntil`; o estado só é aceito depois de 40 ms
+  estável. O clique sai ao soltar; o longo sai na hora em que bate o tempo."
+- *Perguntas:* "Por que não interrupção?" → "O contato gera dezenas de bordas; com polling o
+  ruído não gasta interrupção, e debounce e pressão longa ficam no mesmo lugar. Resposta em
+  menos de 50 ms." · "E se ligar com o botão apertado?" → "No início todos começam como
+  `longo_enviado = true`, então não gera clique."
+
+**7) `main/tasks/task_maquina.c`** (o arquivo central; use `Ctrl+Shift+O`):
+1. `task_maquina` → o `while(1)` com `xQueueReceive(..., 50 ms)`: "acorda por evento ou a
+   cada 50 ms".
+2. `tratar_evento` → os primeiros `if`: "chave OFF vale em qualquer estado".
+3. `mudar_estado` → "toda transição passa aqui e aparece no serial".
+4. `atualizar_periodico` → transições por tempo/sensor (aquecendo → pronta, 90 s → ECO).
+5. `iniciar_preparo` → "confere água, cápsula e flash antes de começar".
+6. `atualizar_preparo` → `m.volume_ml += m.vazao_ml_s * dt_s`: "integramos mL/s no tempo".
+- *Perguntas:* "Por que a variável `m` local?" → "A máquina trabalha numa cópia e publica no
+  fim do ciclo (`publicar`), então ninguém vê estado pela metade." · "Como sabe que o café
+  acabou?" → "Quando o volume integrado chega no alvo, `terminar_preparo`." · "O que é a
+  fila de café?" → `alternar_fila`: "pedido feito aquecendo espera e começa sozinho." ·
+  "Como escolhe a receita?" → `pot_zona`: "4 zonas com histerese de 150 para não oscilar."
+
+**8) `main/tasks/task_aquecedor.c`.** Mostre o comentário do topo (a equação) e o bloco do
+termostato.
+- *Fale:* "Não há sensor na água, então o bloco é simulado pela Lei de Newton, com Euler a
+  cada 100 ms. O DHT11 dá a temperatura ambiente. O relé é real, com histerese de 84 a 86 °C."
+- *Perguntas:* "Por que histerese?" → "Sem ela o relé bateria várias vezes por segundo em
+  volta de 86 °C." · "A temperatura é real?" → "A ambiente é (DHT11); a do bloco é calculada,
+  e por isso o período exato do `vTaskDelayUntil` importa." · "O relé dá conta durante o
+  café?" → "Sim: na vazão máxima a água tira 2,4 °C/s e a resistência dá 2,8 °C/s."
+
+**9) `main/tasks/task_bomba.c` + `components/carga_pwm/carga_pwm.c`** (`carga_pwm_configurar`).
+- *Fale:* "LEDC a 200 Hz e 10 bits; duty proporcional à vazão (4 mL/s = 100 %), com rampa de
+  5 % a cada 50 ms."
+- *Perguntas:* "Por que 200 Hz?" → "O PC817 é lento; em frequência alta as bordas distorcem o
+  duty." · "Por que rampa?" → "Soft start: motor não gosta de degrau."
+
+**10) `components/potenciometro/potenciometro.c` + `main/tasks/task_potenciometro.c`.**
+- *Fale:* "`adc_oneshot` com atenuação de 12 dB e calibração line fitting do eFuse; a task
+  faz média de 16 leituras descartando a maior e a menor."
+- *Perguntas:* "Isso é o recomendado pela Espressif?" → "Sim, é a API do IDF v5 e o esquema
+  de calibração suportado no ESP32." · "Lê a tensão até 3,3 V?" → "Com 12 dB a faixa precisa
+  vai até ~2,45 V; como usamos o valor proporcional para escolher zonas, isso não atrapalha."
+
+**11) `components/dht11/dht11.c` → `dht11_ler`** + `main/tasks/task_dht11.c`.
+- *Fale:* "Protocolo de um fio por software, com a parte de microssegundos numa seção
+  crítica, timeout em toda espera e checksum."
+- *Pergunta:* "A Espressif recomenda isso?" → "Não há driver oficial de DHT11. A doc pede
+  seção crítica curta: a nossa tem ~5 ms a cada 2 s, muito abaixo do watchdog de 300 ms.
+  Sabemos que a alternativa por hardware é o RMT; escolhemos o bit-bang pela simplicidade."
+
+**12) `main/tasks/task_leds.c` e `main/tasks/task_buzzer.c`.**
+- *Fale:* "LEDs são periódicos (50 ms), só leem uma cópia do estado. O buzzer é aperiódico:
+  dorme em `xQueueReceive(..., portMAX_DELAY)` até alguém pedir som."
+- *Perguntas:* "Por que fila para o buzzer?" → "Um som dura até 1 s de `vTaskDelay`; com a
+  fila, quem pede não espera." · "Por que o buzzer não toca agora?" → "Ele é de 5 V e vem da
+  alimentação de potência; só pelo USB não toca."
+
+**13) `main/tasks/task_oled.c` → `xSemaphoreTake(xSemaforoTela, 100 ms)`**, depois
+`main/ui/telas.c` → `telas_desenhar` e o comentário do gabarito, e `components/oled/oled.c`
+→ `oled_atualizar`.
+- *Fale:* "Desenha num framebuffer de 1 KB na RAM e manda tudo de uma vez pelo `i2c_master`
+  a 400 kHz. Acorda pelo semáforo quando o estado muda ou a cada 100 ms para animar."
+- *Perguntas:* "Por que framebuffer?" → "Evita piscar: a tela nunca aparece meio desenhada." ·
+  "Como as telas ficaram padronizadas?" → "Gabarito único (topo, conteúdo, rodapé) com
+  constantes como `CARA_RAIO` e as funções `topo` e `rodape`."
+
+**14) `main/estoque.c` + `confirmar_estoque` (em `task_maquina.c`).**
+- *Fale:* "Um blob versionado na NVS com commit. A RAM só muda depois que a flash confirmou.
+  Durante o café grava a cada 10 mL e marca `preparando`."
+- *Pergunta:* "E se reiniciar no meio do café?" → "Ao ligar, `preparando` está 1: descarta o
+  café, e a água erra menos de 10 mL" (dá para mostrar com o botão EN).
+
+**15) `main/tasks/task_uart_ext.c` → `tratar_comando`.**
+- *Fale:* "Os comandos da UART entram na mesma fila dos botões; a máquina não sabe de onde
+  veio o pedido. E a cada 1 s sai uma linha CSV de telemetria."
+
+**16) `main/config_cafeteira.h`** (para fechar).
+- *Fale:* "Todos os números do projeto num lugar só, com `_Static_assert` para pegar
+  configuração impossível na compilação (ex.: receita dupla maior que o tanque)."
+
+### 10.2 "Se ele perguntar X, abra Y"
+
+| Se o professor perguntar... | Abra | Mostre |
+|---|---|---|
+| Onde as tasks são criadas / prioridades | `main.c` | `app_main` |
+| Onde está a fila / o semáforo / o mutex | `cafeteira.c` | `cafeteira_criar_recursos` |
+| Quem usa a fila de eventos | qualquer arquivo | `Shift+F12` em `xFilaEventos` |
+| Como funciona o debounce | `task_botoes.c` | `debounce` |
+| Diferença entre `vTaskDelay` e `vTaskDelayUntil` | `task_bomba.c` | o fim do `while` (`vTaskDelayUntil`) e compare com `task_dht11.c` (`vTaskDelay`) |
+| Como a máquina de estados funciona | `task_maquina.c` | `tratar_evento` e `atualizar_periodico` |
+| Como a vazão vira volume | `task_maquina.c` | `atualizar_preparo` |
+| Como o DHT11 é usado | `task_aquecedor.c` | a variável `amb` e a equação |
+| Termostato / relé | `task_aquecedor.c` + `components/rele/rele.c` | o bloco "Termostato com histerese" e `rele_definir` |
+| PWM | `components/carga_pwm/carga_pwm.c` | `carga_pwm_configurar` |
+| ADC / calibração | `components/potenciometro/potenciometro.c` | `potenciometro_configurar` |
+| Protocolo do DHT11 | `components/dht11/dht11.c` | `dht11_ler` |
+| I2C / OLED | `components/oled/oled.c` | `i2c_placa_configurar` e `oled_atualizar` |
+| Por que a tela não trava o sistema | `task_oled.c` | `xSemaphoreTake` + `cafeteira_copiar` |
+| Flash / o que acontece no reset | `estoque.c` + `task_maquina.c` | `estoque_iniciar`, `confirmar_estoque` |
+| Comandos pela serial | `task_uart_ext.c` | `tratar_comando` |
+| Onde mudo uma receita ou um tempo | `config_cafeteira.h` | `ESPRESSO_ML`, `DEBOUNCE_MS`, `TEMP_ALVO_C` |
+| Qual a diferença para a versão anterior | seção 4 deste arquivo | super loop de 20 ms × 10 tasks |
+| Quantas tasks rodam de verdade | placa (BT1 até a página FreeRTOS) | `uxTaskGetNumberOfTasks()` mostra mais de 10, por causa das tasks do próprio IDF (IDLE, esp_timer, ipc) |
+
+### 10.3 Dicas para a demonstração junto com o código
+
+- Com o código da `task_maquina` aberto em `mudar_estado`, gire a chave DIP e mostre a linha
+  `[ESTADO] DESLIGADA -> AQUECENDO` aparecendo no monitor serial.
+- Com `task_aquecedor.c` aberto, deixe a cafeteira em PRONTA e mostre o LED vermelho piscando
+  sozinho quando o termostato religa.
+- Com `task_leds.c` aberto em `EST_PREPARANDO`, mexa no POT durante o café e mostre o azul
+  acelerando com a vazão.

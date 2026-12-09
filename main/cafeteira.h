@@ -19,7 +19,8 @@
 
 // ---------------- estados da máquina ----------------
 typedef enum {
-    EST_DESLIGADA = 0,
+    EST_DESLIGADA = 0,  // chave geral (DIP) em OFF
+    EST_ECO,            // chave em ON, mas dormindo por inatividade (qualquer botão acorda)
     EST_AQUECENDO,
     EST_PRONTA,
     EST_PREPARANDO,
@@ -28,13 +29,14 @@ typedef enum {
     EST_MANUTENCAO,
 } estado_maquina_t;
 
-typedef enum { CAFE_RISTRETTO = 0, CAFE_ESPRESSO, CAFE_LUNGO } tipo_cafe_t;
+typedef enum { CAFE_RISTRETTO = 0, CAFE_ESPRESSO, CAFE_LUNGO, CAFE_AGUA_QUENTE } tipo_cafe_t;
 typedef enum { FASE_PRESSURIZANDO = 0, FASE_EXTRAINDO } fase_preparo_t;
 typedef enum { REPOR_AGUA = 0, REPOR_CAPSULAS } item_reposicao_t;
 
-// Páginas de informação (BT2 segurado troca)
+// Páginas de informação (BT1 curto troca)
 typedef enum {
     PAG_PRINCIPAL = 0,
+    PAG_AJUDA,
     PAG_ESTOQUE,
     PAG_SENSORES,
     PAG_ESTATISTICAS,
@@ -55,8 +57,8 @@ typedef enum {
     EVT_BT2_LONGO,
     EVT_CHAVE_ON,
     EVT_CHAVE_OFF,
-    EVT_CMD_LIGAR,       // comandos que chegam pela UART do J4
-    EVT_CMD_DESLIGAR,
+    EVT_CMD_ACORDAR,     // comandos que chegam pela UART do J4
+    EVT_CMD_DORMIR,
     EVT_CMD_PREPARAR,
     EVT_CMD_CANCELAR,
 } tipo_evento_t;
@@ -82,6 +84,7 @@ typedef struct {
     // task_maquina
     estado_maquina_t estado;
     tipo_cafe_t      cafe;
+    bool             duplo;              // receita dupla (BT2 segurado)
     pagina_t         pagina;
     bool             cafe_na_fila;       // pedido durante o aquecimento
     uint8_t          motivos_erro;       // FALTA_AGUA | FALTA_CAPSULA | FALHA_NVS
@@ -153,6 +156,8 @@ void cafeteira_redesenhar(void);
 const char *cafe_nome(tipo_cafe_t cafe);
 int         cafe_volume_ml(tipo_cafe_t cafe);
 float       cafe_vazao_ml_s(tipo_cafe_t cafe);
+int         cafe_capsulas(tipo_cafe_t cafe);           // 0 para água quente
+bool        cafe_pressuriza(tipo_cafe_t cafe);         // água quente não pressuriza
 const char *estado_nome(estado_maquina_t estado);
 
 int64_t agora_ms(void);

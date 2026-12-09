@@ -18,13 +18,13 @@ os periféricos da placa.
 
 | Bloco da placa | Componentes | GPIO | Papel na cafeteira |
 |---|---|---|---|
-| 3 LEDs | D2, D3, D4 com R3–R5 (220 Ω) | 26, 27, 14 | Status: pronta, aquecendo, barra de progresso do café, erro |
+| 3 LEDs: vermelho, verde e azul | D2, D3, D4 com R3–R5 (220 Ω) | 26, 27, 14 | Vermelho = calor/alerta, verde = pronta, azul = água em movimento |
 | Buzzer ativo 5 V | BZ1 acionado por Q2 (BC337) via R6 | 13 | Sons: ligar, pronta, café pronto, erro, cancelar |
 | Relé 12 V | K1, optoacoplador U6 (PC817), Q3, diodo D6 | 19 | **Resistência do aquecedor** (termostato liga/desliga) |
 | Saída PWM de potência | U1 (PC817) + MOSFET Q1, borne J5, fusível F2 | 32 | **Bomba d'água**: duty proporcional à vazão em mL/s |
-| Botão 1 | SW1 com pull-up R14 (10 kΩ) | 23 | Liga/desliga, cancela o café, 3 s abre a manutenção |
-| Botão 2 | SW2 com pull-up R15 (10 kΩ) | 18 | Faz o café, põe na fila, confirma reposição, 1,2 s troca a página |
-| Chave DIP | SW3 com pull-up R16 (10 kΩ) | 4 | **Chave geral**: OFF desliga tudo na hora, ON liga |
+| Botão 1 | SW1 com pull-up R14 (10 kΩ) | 23 | Navega pelas páginas do OLED, cancela o café, 3 s abre a manutenção |
+| Botão 2 | SW2 com pull-up R15 (10 kΩ) | 18 | Faz a receita, põe na fila, confirma reposição; 1,5 s faz a receita dupla |
+| Chave DIP | SW3 com pull-up R16 (10 kΩ) | 4 | **Liga/desliga** da cafeteira: OFF corta tudo na hora, ON liga |
 | Potenciômetro | RV1, no ADC1 canal 6 | 34 | Escolhe a receita; durante o café ajusta a vazão |
 | Sensor DHT11 | U2 com pull-up R1 (4k7) | 25 | Temperatura ambiente = temperatura inicial da água |
 | Display OLED 0,96" | U3 SSD1306 128x64, endereço 0x3C | SDA 21 / SCL 22 | Telas, carinhas, xícara animada, informações |
@@ -77,7 +77,7 @@ retângulo, bitmap e texto em escala 1, 2 ou 3. A fonte também ganhou o símbol
 | `task_dht11` | 3 | 2 s | Lê temperatura e umidade ambiente (protocolo de 1 fio por software) |
 | `task_aquecedor` | 2 | 100 ms | Modelo térmico do bloco + termostato no relé K1 |
 | `task_bomba` | 2 | 50 ms | Aplica o PWM da bomba no J5 com rampa (soft start) |
-| `task_leds` | 2 | 50 ms | Padrões dos 3 LEDs conforme o estado |
+| `task_leds` | 2 | 50 ms | Padrões dos LEDs vermelho, verde e azul conforme o estado |
 | `task_buzzer` | 2 | aperiódica | Bloqueada na fila de sons; toca o ritmo pedido |
 | `task_uart_ext` | 1 | 100 ms / 1 s | Recebe comandos e envia telemetria pelo J4 |
 | `task_oled` | 1 | 100 ms ou semáforo | Desenha a tela (cerca de 10 quadros por segundo) |
@@ -109,28 +109,54 @@ Isso é o desacoplamento que o RTOS permite.
 ## 3. Máquina de estados
 
 ```
-DESLIGADA --BT1 ou chave ON--> AQUECENDO --chegou a 86 °C--> PRONTA --BT2--> PREPARANDO
+DESLIGADA --chave DIP ON--> AQUECENDO --chegou a 86 °C--> PRONTA --BT2--> PREPARANDO
 PREPARANDO --terminou--> CAFE PRONTO --4 s--> PRONTA
 PREPARANDO --BT1--> PRONTA (cancelado)
 PRONTA --BT2 sem água ou cápsula--> ERRO --repôs--> PRONTA
 AQUECENDO / PRONTA / ERRO --BT1 3 s--> MANUTENCAO --BT1 3 s--> PRONTA ou AQUECENDO
-qualquer estado --chave DIP OFF, BT1 ou 90 s parada--> DESLIGADA
+PRONTA / ERRO / MANUTENCAO --90 s parada--> ECONOMIA --qualquer botão--> AQUECENDO ou PRONTA
+qualquer estado --chave DIP OFF--> DESLIGADA
 ```
+
+**Por que a chave DIP liga e desliga, e não um botão:** a chave tem posição fixa, então dá para
+ver de longe se a máquina está ligada, e ela corta a resistência e a bomba na hora, até no meio
+do café, como a chave geral de um equipamento de verdade. Os botões ficaram livres para o uso
+do dia a dia. O modo **economia** é a "soneca" depois de 90 s parada: desliga a resistência,
+mas qualquer botão acorda a máquina (sem precisar mexer na chave).
+
+**LEDs coloridos:** cada cor tem um significado fixo. **Vermelho** é calor ou alerta (resistência
+ligada ou erro), **verde** é pronta/ok e **azul** é água em movimento (café saindo, fila,
+reposição de água). Se a ordem das cores na sua placa for outra, troque `LED_VERMELHO`,
+`LED_VERDE` e `LED_AZUL` em `main/config_cafeteira.h`.
 
 | Estado | LEDs | OLED |
 |---|---|---|
-| Desligada | LED1 dá uma piscadinha a cada 3 s | Carinha dormindo com "Zzz", ambiente do DHT11 ou bloco esfriando |
-| Aquecendo | LED1 pisca devagar, LED2 fixo se tem café na fila | Termômetro enchendo, temperatura grande, barra, tempo restante, temperatura inicial (DHT11), carinha concentrada suando |
-| Pronta | LED1 fixo | Carinha feliz que pisca, receita, volume, vazão, xícara com fumaça, seletor das 3 receitas, água e cápsulas |
-| Preparando | Barra de progresso LED1 → LED2 → LED3 | Manômetro subindo (pressurizando); depois gotas caindo e a xícara enchendo, mL, mL/s, pressão, PWM |
-| Café pronto | Os 3 piscam juntos | Carinha sorrindo e com olhos de coração, corações subindo da xícara, número do café |
-| Erro | LED3 fixo | Carinha triste chorando e o motivo (falta água, falta cápsula ou falha na flash) |
-| Manutenção | LED1 (água) ou LED2 (cápsulas) piscando | Tanque com ondinha ou cápsulas, quantidade escolhida no POT |
+| Desligada (chave OFF) | Todos apagados | Carinha dormindo com "Zzz" e "Chave DIP: ligar" |
+| Economia | Verde dá uma piscadinha a cada 3 s | Carinha dormindo, "Aperte um botão", bloco esfriando |
+| Aquecendo | Vermelho pisca devagar; azul fixo se tem café na fila | Termômetro enchendo, temperatura grande, barra, tempo restante, temperatura inicial (DHT11), carinha concentrada suando |
+| Pronta | Verde fixo; vermelho acende junto quando o termostato liga o relé | Carinha feliz que pisca, receita, volume, vazão, xícara com fumaça, seletor das 4 receitas, água e cápsulas |
+| Preparando | Azul pisca no ritmo da água (mais mL/s, pisca mais rápido); vermelho = relé | Manômetro subindo (pressurizando); depois gotas caindo e a xícara enchendo, mL, mL/s, pressão, PWM. "x2" no título se for duplo |
+| Café pronto | Vermelho → verde → azul girando | Carinha sorrindo e com olhos de coração, corações subindo da xícara, número do café |
+| Erro | Vermelho fixo | Carinha triste chorando e o motivo (falta água, falta cápsula ou falha na flash) |
+| Manutenção | Azul (água) ou verde (cápsulas) piscando | Tanque com ondinha ou cápsulas, quantidade escolhida no POT |
 
-Páginas extras (BT2 segurado por 1,2 s, nos estados desligada, aquecendo, pronta e erro):
+Páginas de informação (BT1 curto passa para a próxima, nos estados aquecendo, pronta e erro;
+voltam sozinhas para a tela principal depois de 20 s): **Controles** (cola dos botões),
 **Estoque** (quantos cafés de cada tipo ainda dá para fazer), **Sensores** (DHT11, bloco, relé,
-PWM, POT, chave), **Estatísticas** (cafés feitos, água usada, tempo ligada, auto-off, UART) e
-**FreeRTOS** (número de tasks, heap livre e mínimo, uptime, tick, pilha livre da task do OLED).
+PWM, POT, chave), **Estatísticas** (cafés feitos, água usada, tempo ligada, auto-economia, UART)
+e **FreeRTOS** (número de tasks, heap livre e mínimo, uptime, tick, pilha livre da task do OLED).
+
+### Receitas (potenciômetro)
+
+| Receita | Volume | Vazão | Cápsulas | Duplo (BT2 1,5 s) |
+|---|---|---|---|---|
+| Ristretto | 25 mL | 1,5 mL/s | 1 | 50 mL, 2 cápsulas |
+| Espresso | 40 mL | 2,0 mL/s | 1 | 80 mL, 2 cápsulas |
+| Lungo | 110 mL | 2,5 mL/s | 1 | 220 mL, 2 cápsulas |
+| Água quente (chá) | 150 mL | 3,0 mL/s | 0 (não pressuriza) | 300 mL |
+
+O POT é dividido em 4 faixas com **histerese**: para trocar de receita é preciso passar um
+pouco do limite da faixa, então o ruído do ADC não fica trocando a seleção sozinho.
 
 ---
 
@@ -142,9 +168,10 @@ PWM, POT, chave), **Estatísticas** (cafés feitos, água usada, tempo ligada, a
 | Temperatura só pelo tempo, ambiente fixo em 25 °C | Modelo térmico com o **DHT11**: o bloco parte da temperatura ambiente medida e esfria até ela |
 | Aquecimento só simulado | **Relé K1** como resistência real, com termostato e histerese (84–86 °C) |
 | Vazão fixa de 2 mL/s | Vazão em **mL/s** por receita (1,5 / 2,0 / 2,5), com rampa, ajustável no POT durante o preparo, aplicada como **PWM** no J5 |
-| 2 receitas (curto e longo) | 3 receitas: ristretto 25 mL, espresso 40 mL, lungo 110 mL |
+| 2 receitas (curto e longo) | 4 receitas (ristretto, espresso, lungo e água quente para chá) e receita dupla |
 | Informação só no monitor serial | OLED com 7 telas animadas e 4 páginas de informação |
-| BT1 liga/desliga | BT1 **e** chave geral DIP (OFF corta tudo na hora, inclusive no meio do café) |
+| BT1 liga/desliga | **Chave DIP** liga/desliga (OFF corta tudo na hora); BT1 virou navegação e cancelar; modo economia acorda com qualquer botão |
+| LEDs só de estado | LEDs por **cor** com significado fixo (vermelho = calor, verde = pronta, azul = água) |
 | Buzzer passivo com notas | Buzzer ativo com ritmos diferentes por evento, numa task própria |
 | Sem comunicação externa | Telemetria CSV e comandos pela UART do J4 |
 | Só estoque na flash | Estoque e estatísticas (cafés feitos, água usada) na NVS |
@@ -212,7 +239,11 @@ dT/dt = 2,8·relé  −  0,004·(T − T_ambiente)  −  0,6·vazão
 
 O firmware de teste usava `vTaskDelay` dentro do debounce. Agora o debounce é **por tempo**: a
 leitura precisa ficar estável por 40 ms. A task nunca dorme no meio, então dá para medir pressão
-longa (BT1 3 s, BT2 1,2 s) e nenhum aperto se perde.
+longa (BT1 3 s, BT2 1,5 s) e nenhum aperto se perde.
+
+O botão longo é detectado **enquanto ainda está apertado** (a máquina avisa com um bipe assim que
+completa o tempo), e aí soltar não gera um clique curto. Por isso BT2 curto e BT2 longo nunca se
+confundem.
 
 ### 5.6 OLED
 
@@ -227,10 +258,12 @@ longa (BT1 3 s, BT2 1,2 s) e nenhum aperto se perde.
 ### 5.7 UART no J4
 
 - A cada 1 s envia uma linha CSV:
-  `t_ms;estado;cafe;bloco_C;amb_C;umid;rele;vol_mL;alvo_mL;vazao_mL_s;pwm;agua_mL;caps`.
+  `t_ms;estado;cafe;duplo;bloco_C;amb_C;umid;rele;vol_mL;alvo_mL;vazao_mL_s;pwm;agua_mL;caps`.
   Dá para abrir num conversor USB-serial e plotar a curva de aquecimento no PC.
-- Aceita os comandos `LIGA`, `DESLIGA`, `CAFE`, `CANCELA` e `STATUS`. Eles viram eventos na
-  mesma fila dos botões: a máquina não sabe se o pedido veio do botão ou da serial.
+- Aceita os comandos `LIGA` (acorda do modo economia), `DESLIGA` (vai para o modo economia),
+  `CAFE`, `DUPLO`, `CANCELA` e `STATUS`. Eles viram eventos na mesma fila dos botões: a máquina
+  não sabe se o pedido veio do botão ou da serial.
+- Por segurança, a serial **não** liga a máquina com a chave DIP em OFF: só a chave liga de verdade.
 
 ---
 
@@ -238,31 +271,34 @@ longa (BT1 3 s, BT2 1,2 s) e nenhum aperto se perde.
 
 | Controle | Função |
 |---|---|
-| Chave DIP | Chave geral: ON liga a cafeteira, OFF desliga tudo na hora (cancela o café) |
-| BT1 curto | Liga / desliga. Durante o café, cancela. Na manutenção, troca entre água e cápsulas |
-| BT1 por 3 s | Entra ou sai da manutenção |
-| BT2 curto | Faz o café. Aquecendo, põe na fila (ou tira). Na manutenção, confirma a reposição |
-| BT2 por 1,2 s | Troca a página de informações do OLED |
-| Potenciômetro | Escolhe ristretto, espresso ou lungo. Durante o café, ajusta a vazão. Na manutenção, a quantidade |
+| **Chave DIP** | Liga e desliga a cafeteira. OFF desliga tudo na hora (cancela o café e só desconta a água já usada) |
+| **POT** | Escolhe a receita: ristretto, espresso, lungo ou água quente. Durante o preparo, ajusta a vazão em mL/s. Na manutenção, a quantidade |
+| **BT2 curto** | Faz a receita. Aquecendo, põe na fila (ou tira). Na manutenção, confirma a reposição |
+| **BT2 por 1,5 s** | Receita **dupla** (dobro de água e de cápsulas) |
+| **BT1 curto** | Passa as páginas de informação. Durante o café, cancela. Na manutenção, troca entre água e cápsulas |
+| **BT1 por 3 s** | Entra ou sai da manutenção (repor água e cápsulas) |
+| **Qualquer botão** | Acorda do modo economia |
 
-A máquina desliga sozinha depois de 90 s sem uso, menos enquanto aquece ou prepara. O OLED
-mostra a contagem nos últimos 30 s.
+Depois de 90 s parada ela entra no modo economia (menos enquanto aquece ou prepara). O OLED
+mostra a contagem nos últimos 30 s. A página **Controles** do OLED tem essa tabela resumida.
 
 ## 7. Roteiro para a apresentação (5 minutos)
 
-1. Ligue com a **fonte de bancada** e o USB. A tela de abertura mostra a xícara enchendo e os
-   LEDs fazem o autoteste.
-2. Mostre a carinha dormindo com a temperatura e a umidade do DHT11.
-3. Chave DIP em ON: a máquina liga com 3 bipes e entra em **aquecendo**. Mostre o termômetro, a
-   temperatura inicial vinda do DHT11 e o relé ligado (clique e chama no OLED).
-4. Aperte BT2 durante o aquecimento: o café vai para a **fila** (LED2 acende) e começa sozinho
+1. Ligue com a **fonte de bancada** e o USB, com a chave DIP em OFF. A tela de abertura mostra a
+   xícara enchendo e os LEDs fazem o autoteste (vermelho, verde, azul). Depois aparece a carinha
+   dormindo com a temperatura e a umidade do DHT11.
+2. Aperte um botão com a chave em OFF: o OLED pede "Ligue a chave DIP".
+3. Chave DIP em ON: 3 bipes e a máquina entra em **aquecendo**. Mostre o termômetro, a
+   temperatura inicial vinda do DHT11, o relé clicando, a chama no OLED e o LED vermelho.
+4. Aperte BT2 durante o aquecimento: o café vai para a **fila** (LED azul) e começa sozinho
    quando chegar a 86 °C.
-5. No preparo, mostre o manômetro, depois as gotas e a xícara enchendo. **Gire o POT** para mudar
-   a vazão em mL/s e veja o PWM no J5 mudar (multímetro ou carga ligada).
-6. Café pronto: carinha apaixonada, corações e LEDs piscando.
-7. Segure BT2 para passar as páginas: estoque, sensores, estatísticas e **FreeRTOS** (tasks e heap).
-8. Faça um lungo até faltar água: tela de **erro** com a carinha triste. Segure BT1 3 s, reponha
-   água e cápsulas com o POT e o BT2, e segure BT1 de novo para sair.
+5. No preparo, mostre o manômetro, depois as gotas e a xícara enchendo, e o LED azul piscando no
+   ritmo da água. **Gire o POT** para mudar a vazão em mL/s e veja o PWM no J5 mudar.
+6. Café pronto: carinha apaixonada, corações e os LEDs girando nas três cores.
+7. Aperte BT1 para passar as páginas: controles, estoque, sensores, estatísticas e **FreeRTOS**.
+8. Escolha lungo no POT e segure BT2 (duplo, 220 mL) até faltar água: tela de **erro** com a
+   carinha triste e LED vermelho. Segure BT1 3 s, reponha água e cápsulas com o POT e o BT2, e
+   segure BT1 de novo para sair.
 9. No meio de um café, passe a **chave DIP para OFF**: tudo desliga na hora e só a água usada é
    descontada.
 10. Reinicie a placa: o estoque e o número de cafés continuam (NVS).

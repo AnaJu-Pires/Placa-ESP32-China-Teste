@@ -49,10 +49,11 @@ static void tela_desligada(const cafeteira_t *c, uint32_t quadro){
     char linha[40];
     desenho_carinha(64, 22, 16, CARA_DORMINDO, quadro);
     desenho_zzz(84, 2, quadro);
-    if (!c->chave_geral) {
-        oled_texto_centralizado(44, "CHAVE GERAL: OFF", 1, true);
+    if (c->estado == EST_ECO) {
+        oled_texto(0, 0, "ECO", 1, true);
+        oled_texto_centralizado(44, "Aperte um botao", 1, true);
     } else {
-        oled_texto_centralizado(44, "BT1 liga a maquina", 1, true);
+        oled_texto_centralizado(44, "Chave DIP: ligar", 1, true);
     }
     if (c->temp_bloco_c > c->temp_ambiente_c + 3) {
         snprintf(linha, sizeof(linha), "bloco %d" OLED_GRAU "C esfriando", (int)c->temp_bloco_c);
@@ -84,7 +85,7 @@ static void tela_aquecendo(const cafeteira_t *c, uint32_t quadro){
     oled_texto(18, 43, txt, 1, true);
 
     if (c->cafe_na_fila) {
-        snprintf(txt, sizeof(txt), "fila: %s", cafe_nome(c->cafe));
+        snprintf(txt, sizeof(txt), "fila: %s%s", cafe_nome(c->cafe), c->duplo ? " x2" : "");
     } else {
         snprintf(txt, sizeof(txt), "agua ini %d" OLED_GRAU "C %s", (int)(c->temp_inicial_c + 0.5f),
                  c->dht_valido ? "DHT11" : "(pad)");
@@ -109,13 +110,13 @@ static void tela_pronta(const cafeteira_t *c, uint32_t quadro){
     snprintf(txt, sizeof(txt), "%.1f mL/s", cafe_vazao_ml_s(c->cafe));
     oled_texto(32, 40, txt, 1, true);
 
-    int nivel = 30 + c->cafe * 35;
-    desenho_xicara(96, 12, nivel, true, quadro);
+    int nivel = c->cafe == CAFE_AGUA_QUENTE ? 100 : 30 + c->cafe * 35;
+    desenho_xicara(98, 12, nivel, true, quadro);
 
-    // Seletor das 3 receitas (posição do potenciômetro)
+    // Seletor das 4 receitas (posição do potenciômetro)
     for (int i = 0; i < RECEITA_QTD; i++) {
-        if (i == (int)c->cafe) oled_retangulo_cheio(96 + i * 10, 46, 8, 4, true);
-        else                   oled_retangulo(96 + i * 10, 46, 8, 4, true);
+        if (i == (int)c->cafe) oled_retangulo_cheio(92 + i * 9, 46, 7, 4, true);
+        else                   oled_retangulo(92 + i * 9, 46, 7, 4, true);
     }
 
     icone_gota(0, 56);
@@ -127,14 +128,15 @@ static void tela_pronta(const cafeteira_t *c, uint32_t quadro){
     if (c->inativo_restante_s <= 30) {
         snprintf(txt, sizeof(txt), "zz%ds", c->inativo_restante_s);
     } else {
-        snprintf(txt, sizeof(txt), "BT2>");
+        snprintf(txt, sizeof(txt), "BT2=cafe");
     }
     oled_texto(OLED_LARGURA - oled_texto_largura(txt, 1), 56, txt, 1, true);
 }
 
 static void tela_preparando(const cafeteira_t *c, uint32_t quadro){
     char txt[40];
-    barra_status(c, cafe_nome(c->cafe), quadro);
+    snprintf(txt, sizeof(txt), "%s%s", cafe_nome(c->cafe), c->duplo ? " x2" : "");
+    barra_status(c, txt, quadro);
     int pct = c->volume_alvo_ml ? (int)(c->volume_ml * 100 / c->volume_alvo_ml) : 0;
 
     if (c->fase == FASE_PRESSURIZANDO) {
@@ -190,12 +192,13 @@ static void tela_erro(const cafeteira_t *c, uint32_t quadro){
     oled_texto(36, y, "Nao da p/ cafe:", 1, true);
     y += 10;
     if (c->motivos_erro & FALTA_AGUA) {
-        snprintf(txt, sizeof(txt), "-agua %d/%dmL", c->agua_ml, cafe_volume_ml(c->cafe));
+        snprintf(txt, sizeof(txt), "-agua %d/%dmL", c->agua_ml,
+                 cafe_volume_ml(c->cafe) * (c->duplo ? 2 : 1));
         oled_texto(36, y, txt, 1, true);
         y += 9;
     }
     if (c->motivos_erro & FALTA_CAPSULA) {
-        oled_texto(36, y, "-sem capsula", 1, true);
+        oled_texto(36, y, c->duplo ? "-faltam capsulas" : "-sem capsula", 1, true);
         y += 9;
     }
     if (c->motivos_erro & FALHA_NVS) {
@@ -231,6 +234,16 @@ static void tela_manutencao(const cafeteira_t *c, uint32_t quadro){
 
 // ---------------- páginas de informação (BT2 segurado) ----------------
 
+static void pagina_ajuda(void){
+    titulo_pagina("CONTROLES", PAG_AJUDA);
+    oled_texto(0, 11, "DIP: liga/desliga", 1, true);
+    oled_texto(0, 20, "POT: receita/vazao", 1, true);
+    oled_texto(0, 29, "BT2: fazer cafe", 1, true);
+    oled_texto(0, 38, "BT2 1,5s: duplo x2", 1, true);
+    oled_texto(0, 47, "BT1: pagina/cancela", 1, true);
+    oled_texto(0, 56, "BT1 3s: manutencao", 1, true);
+}
+
 static void pagina_estoque(const cafeteira_t *c, uint32_t quadro){
     char txt[40];
     titulo_pagina("ESTOQUE", PAG_ESTOQUE);
@@ -242,10 +255,11 @@ static void pagina_estoque(const cafeteira_t *c, uint32_t quadro){
     }
     oled_texto(30, 33, "Da para fazer:", 1, true);
     int r = c->agua_ml / RISTRETTO_ML, e = c->agua_ml / ESPRESSO_ML, l = c->agua_ml / LUNGO_ML;
+    int a = c->agua_ml / AGUA_QUENTE_ML;   // água quente não gasta cápsula
     if (r > c->capsulas) r = c->capsulas;
     if (e > c->capsulas) e = c->capsulas;
     if (l > c->capsulas) l = c->capsulas;
-    snprintf(txt, sizeof(txt), "R:%d E:%d L:%d", r % 100, e % 100, l % 100);
+    snprintf(txt, sizeof(txt), "R%d E%d L%d Agua%d", r % 10, e % 10, l % 10, a % 10);
     oled_texto(30, 43, txt, 1, true);
     oled_texto(30, 55, "Repor: BT1 3s", 1, true);
 }
@@ -290,7 +304,7 @@ static void pagina_estatisticas(const cafeteira_t *c){
     snprintf(txt, sizeof(txt), "UART tx:%lu cmd:%lu", (unsigned long)c->uart_linhas_enviadas,
              (unsigned long)c->uart_comandos);
     oled_texto(0, 47, txt, 1, true);
-    oled_texto(0, 56, "BT2 segurado: >>", 1, true);
+    oled_texto(0, 56, "BT1: proxima pagina", 1, true);
 }
 
 static void pagina_rtos(uint32_t quadro){
@@ -318,9 +332,10 @@ void telas_desenhar(const cafeteira_t *c, uint32_t quadro){
 
     bool mostra_pagina = c->pagina != PAG_PRINCIPAL &&
                          (c->estado == EST_PRONTA || c->estado == EST_AQUECENDO ||
-                          c->estado == EST_ERRO   || c->estado == EST_DESLIGADA);
+                          c->estado == EST_ERRO);
     if (mostra_pagina) {
         switch (c->pagina) {
+        case PAG_AJUDA:        pagina_ajuda(); break;
         case PAG_ESTOQUE:      pagina_estoque(c, quadro); break;
         case PAG_SENSORES:     pagina_sensores(c); break;
         case PAG_ESTATISTICAS: pagina_estatisticas(c); break;
@@ -329,7 +344,8 @@ void telas_desenhar(const cafeteira_t *c, uint32_t quadro){
         }
     } else {
         switch (c->estado) {
-        case EST_DESLIGADA:   tela_desligada(c, quadro); break;
+        case EST_DESLIGADA:
+        case EST_ECO:         tela_desligada(c, quadro); break;
         case EST_AQUECENDO:   tela_aquecendo(c, quadro); break;
         case EST_PRONTA:      tela_pronta(c, quadro); break;
         case EST_PREPARANDO:  tela_preparando(c, quadro); break;

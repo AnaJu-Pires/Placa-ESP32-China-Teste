@@ -1,31 +1,42 @@
 /*
- * task_leds - LED1 (GPIO26), LED2 (GPIO27), LED3 (GPIO14)
- * Periódica: 50 ms. Só lê o estado e escolhe o padrão:
+ * task_leds - LEDs coloridos: vermelho, verde e azul (LED1/2/3 = GPIO 26/27/14)
+ * Periódica: 50 ms. Só lê o estado e escolhe o padrão. O índice de cada cor
+ * fica em config_cafeteira.h (LED_VERMELHO, LED_VERDE, LED_AZUL).
  *
- *   Desligada   LED1 dá uma piscadinha a cada 3 s (standby)
- *   Aquecendo   LED1 pisca devagar; LED2 fixo se tem café na fila
- *   Pronta      LED1 fixo
- *   Preparando  barra de progresso: LED1 -> LED2 -> LED3, o próximo piscando
- *   Café pronto os 3 piscam juntos (comemoração)
- *   Manutenção  LED1 pisca (água) ou LED2 pisca (cápsulas)
- *   Erro        LED3 fixo (pisca rápido se a falha é na flash)
+ * Significado das cores:
+ *   VERMELHO = calor / alerta   (resistência ligada ou erro)
+ *   VERDE    = pronta / ok
+ *   AZUL     = água em movimento (café saindo, fila, reposição de água)
+ *
+ *   Desligada    tudo apagado
+ *   Economia     verde dá uma piscadinha a cada 3 s
+ *   Aquecendo    vermelho pisca devagar; azul fixo se tem café na fila
+ *   Pronta       verde fixo; vermelho acende junto quando o termostato liga o relé
+ *   Preparando   azul pisca mais rápido quanto maior a vazão (mL/s); vermelho = relé
+ *   Café pronto  vermelho -> verde -> azul girando (comemoração)
+ *   Manutenção   azul pisca (água) ou verde pisca (cápsulas)
+ *   Erro         vermelho fixo (pisca rápido se a falha é na flash)
  */
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "tarefas.h"
 #include "cafeteira.h"
+#include "config_cafeteira.h"
 #include "leds.h"
 
 #define PERIODO_LEDS_MS  50
 
 void task_leds(void *pvParameters){
-    // Autoteste rápido: acende um por um
+    // Autoteste rápido: vermelho, verde, azul
+    const int ordem[3] = { LED_VERMELHO, LED_VERDE, LED_AZUL };
     for (int i = 0; i < 3; i++) {
-        leds_mascara(1 << i);
-        vTaskDelay(pdMS_TO_TICKS(150));
+        leds_apagar_todos();
+        leds_definir(ordem[i], true);
+        vTaskDelay(pdMS_TO_TICKS(200));
     }
     leds_apagar_todos();
 
+    int64_t fase_azul_ms = 0;   // acumula "tempo de vazão" para piscar o azul no ritmo da água
     TickType_t xUltimoAcordar = xTaskGetTickCount();
     while (1) {
         cafeteira_t c;
@@ -34,36 +45,46 @@ void task_leds(void *pvParameters){
         bool rapido = (t / 150) % 2;
         bool medio  = (t / 300) % 2;
         bool lento  = (t / 800) % 2;
-        uint8_t m = 0;
+        bool vermelho = false, verde = false, azul = false;
 
         switch (c.estado) {
         case EST_DESLIGADA:
-            m = (t % 3000 < 80) ? 0x01 : 0;
+            break;
+        case EST_ECO:
+            verde = (t % 3000) < 80;
             break;
         case EST_AQUECENDO:
-            m = (lento ? 0x01 : 0) | (c.cafe_na_fila ? 0x02 : 0);
+            vermelho = lento;
+            azul     = c.cafe_na_fila;
             break;
         case EST_PRONTA:
-            m = 0x01;
+            verde    = true;
+            vermelho = c.rele_ligado;
             break;
-        case EST_PREPARANDO: {
-            int pct  = c.volume_alvo_ml ? (int)(c.volume_ml * 100) / c.volume_alvo_ml : 0;
-            int cheios = pct * 3 / 100;            // 0..3 LEDs completos
-            m = (uint8_t)((1 << cheios) - 1);
-            if (cheios < 3 && medio) m |= (uint8_t)(1 << cheios);
+        case EST_PREPARANDO:
+            // 1 mL/s pisca 1 vez por segundo, 3 mL/s pisca 3 vezes, ...
+            fase_azul_ms += (int64_t)(c.vazao_ml_s * PERIODO_LEDS_MS);
+            azul     = c.fase == FASE_PRESSURIZANDO ? rapido : (fase_azul_ms % 1000) < 500;
+            vermelho = c.rele_ligado;
+            break;
+        case EST_CAFE_PRONTO: {
+            int vez = (int)((t / 200) % 3);
+            vermelho = vez == 0;
+            verde    = vez == 1;
+            azul     = vez == 2;
             break;
         }
-        case EST_CAFE_PRONTO:
-            m = medio ? 0x07 : 0;
-            break;
         case EST_MANUTENCAO:
-            m = (c.item_repor == REPOR_AGUA) ? (medio ? 0x01 : 0) : (medio ? 0x02 : 0);
+            azul  = c.item_repor == REPOR_AGUA && medio;
+            verde = c.item_repor == REPOR_CAPSULAS && medio;
             break;
         case EST_ERRO:
-            m = (c.motivos_erro & FALHA_NVS) ? (rapido ? 0x04 : 0) : 0x04;
+            vermelho = (c.motivos_erro & FALHA_NVS) ? rapido : true;
             break;
         }
-        leds_mascara(m);
+        leds_definir(LED_VERMELHO, vermelho);
+        leds_definir(LED_VERDE, verde);
+        leds_definir(LED_AZUL, azul);
         vTaskDelayUntil(&xUltimoAcordar, pdMS_TO_TICKS(PERIODO_LEDS_MS));
     }
 }

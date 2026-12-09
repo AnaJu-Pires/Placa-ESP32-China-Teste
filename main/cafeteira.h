@@ -98,7 +98,6 @@ typedef struct {
     float            vazao_ml_s;         // vazão instantânea (rampa)
     float            vazao_alvo_ml_s;
     bool             vazao_pelo_pot;     // o pot assumiu o controle da vazão?
-    int              pressao_bar;
     int              preparo_restante_s;
     item_reposicao_t item_repor;
     int              opcao_repor;        // quantidade escolhida na manutenção

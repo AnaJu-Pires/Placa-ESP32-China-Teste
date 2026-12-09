@@ -59,7 +59,7 @@ main/
   cafeteira.c/.h         estado compartilhado + mutex, filas e semáforo
   estoque.c/.h           água, cápsulas e estatísticas na flash (NVS)
   tasks/task_*.c         uma task por periférico + a máquina de estados
-  ui/desenhos.c          xícara, carinhas, termômetro, manômetro, ícones
+  ui/desenhos.c          xícara, carinhas, termômetro, tanque, ícones
   ui/telas.c             uma função de desenho por tela
 ```
 
@@ -135,16 +135,20 @@ reposição de água). Se a ordem das cores na sua placa for outra, troque `LED_
 | Economia | Verde dá uma piscadinha a cada 3 s | Carinha dormindo, "Aperte um botão", bloco esfriando |
 | Aquecendo | Vermelho pisca devagar; azul fixo se tem café na fila | Termômetro enchendo, temperatura grande, barra, tempo restante, temperatura inicial (DHT11), carinha concentrada suando |
 | Pronta | Verde fixo; vermelho acende junto quando o termostato liga o relé | Carinha feliz que pisca, receita, volume, vazão, xícara com fumaça, seletor das 4 receitas, água e cápsulas |
-| Preparando | Azul pisca no ritmo da água (mais mL/s, pisca mais rápido); vermelho = relé | Manômetro subindo (pressurizando); depois gotas caindo e a xícara enchendo, mL, mL/s, pressão, PWM. "x2" no título se for duplo |
+| Preparando | Azul pisca no ritmo da água (mais mL/s, pisca mais rápido); vermelho = relé | "Preparando a cápsula" nos primeiros 5 s; depois gotas caindo e a xícara enchendo, mL, mL/s e tempo restante. "x2" no título se for duplo |
 | Café pronto | Vermelho → verde → azul girando | Carinha sorrindo e com olhos de coração, corações subindo da xícara, número do café |
 | Erro | Vermelho fixo | Carinha triste chorando e o motivo (falta água, falta cápsula ou falha na flash) |
 | Manutenção | Azul (água) ou verde (cápsulas) piscando | Tanque com ondinha ou cápsulas, quantidade escolhida no POT |
 
 Páginas de informação (BT1 curto passa para a próxima, nos estados aquecendo, pronta e erro;
 voltam sozinhas para a tela principal depois de 20 s): **Controles** (cola dos botões),
-**Estoque** (quantos cafés de cada tipo ainda dá para fazer), **Sensores** (DHT11, bloco, relé,
-PWM, POT, chave), **Estatísticas** (cafés feitos, água usada, tempo ligada, auto-economia, UART)
-e **FreeRTOS** (número de tasks, heap livre e mínimo, uptime, tick, pilha livre da task do OLED).
+**Estoque** (quantas vezes ainda dá para fazer a receita escolhida), **Sensores** (DHT11,
+bloco, resistência, bomba, POT, chave), **Números** (cafés feitos, água usada, tempo ligada,
+tempo até a economia) e **FreeRTOS** (tasks rodando, memória livre, tempo ligada).
+
+**Regra das telas:** só aparece o que vem de um sensor, do estado real da máquina ou que ajuda
+quem está usando. Nada de número inventado: a placa não tem sensor de pressão, então a tela não
+mostra pressão.
 
 ### Receitas (potenciômetro)
 
@@ -223,8 +227,8 @@ dT/dt = 2,8·relé  −  0,004·(T − T_ambiente)  −  0,6·vazão
   vazão sozinho.
 - O PWM no J5 é proporcional: 4,0 mL/s = 100 %, 2,0 mL/s = 50 %. A `task_bomba` ainda faz uma
   rampa de 5 % a cada 50 ms (soft start).
-- Antes da primeira gota há 5 s de pressurização. O manômetro do OLED sobe até 15 bar e a bomba
-  fica a 60 %.
+- Antes da primeira gota há 5 s de pré-infusão (a bomba enche o circuito a 60 %). O OLED só
+  mostra "Preparando a cápsula..." e o tempo restante.
 
 ### 5.4 Flash (NVS)
 
@@ -247,13 +251,24 @@ confundem.
 
 ### 5.6 OLED
 
+- **Todas as telas seguem o mesmo gabarito** (definido no topo de `main/ui/telas.c`):
+
+  ```
+  y  0..8   barra do topo: título à esquerda, chama + temperatura do bloco à direita
+  y 11..52  conteúdo: carinha sempre com raio 12 na coluna da esquerda, texto a partir de x=32
+  y 56..63  rodapé: dica dos botões da tela
+  ```
+
+  Os avisos rápidos ("Café na fila!", "+200 mL de água"...) aparecem **no rodapé, no lugar da
+  dica**, em letras invertidas. Assim nunca cobrem a informação da tela.
+- As páginas de informação têm o número da página no canto (ex.: "3/6") e no máximo 5 linhas de
+  texto, com o mesmo espaçamento.
 - Buffer de 1 KB na RAM (128x64 pixels, 1 bit cada). Só a `task_oled` mexe nele.
 - Todos os desenhos são feitos com primitivas: círculo pelo algoritmo do ponto médio, linha por
-  Bresenham, arcos com seno e cosseno (boca das carinhas e manômetro) e bitmaps pequenos (gota,
+  Bresenham, arcos com seno e cosseno (boca das carinhas) e bitmaps pequenos (gota,
   cápsula, chama, coração).
 - As animações usam o contador de quadros: fumaça com uma onda de 8 passos, gotas caindo na
   velocidade da vazão, carinha piscando, "Zzz" subindo, lágrima escorrendo, corações.
-- Avisos rápidos (por exemplo "Café na fila!") aparecem no rodapé em letras invertidas por 2 s.
 
 ### 5.7 UART no J4
 
@@ -292,8 +307,7 @@ mostra a contagem nos últimos 30 s. A página **Controles** do OLED tem essa ta
    temperatura inicial vinda do DHT11, o relé clicando, a chama no OLED e o LED vermelho.
 4. Aperte BT2 durante o aquecimento: o café vai para a **fila** (LED azul) e começa sozinho
    quando chegar a 86 °C.
-5. No preparo, mostre o manômetro, depois as gotas e a xícara enchendo, e o LED azul piscando no
-   ritmo da água. **Gire o POT** para mudar a vazão em mL/s e veja o PWM no J5 mudar.
+5. No preparo, mostre as gotas e a xícara enchendo, e o LED azul piscando no ritmo da água. **Gire o POT** para mudar a vazão em mL/s e veja o PWM no J5 mudar.
 6. Café pronto: carinha apaixonada, corações e os LEDs girando nas três cores.
 7. Aperte BT1 para passar as páginas: controles, estoque, sensores, estatísticas e **FreeRTOS**.
 8. Escolha lungo no POT e segure BT2 (duplo, 220 mL) até faltar água: tela de **erro** com a

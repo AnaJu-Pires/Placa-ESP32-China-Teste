@@ -217,21 +217,6 @@ void desenho_barra(int x, int y, int largura, int altura, int pct){
     oled_retangulo_cheio(x + 2, y + 2, cheio, altura - 4, true);
 }
 
-void desenho_manometro(int cx, int cy, int r, int valor, int maximo){
-    if (valor > maximo) valor = maximo;
-    if (valor < 0) valor = 0;
-    arco(cx, cy, r, 180, 360, true);
-    for (int a = 180; a <= 360; a += 30) {               // marcas
-        float rad = a * PI_F / 180.0f;
-        oled_linha(cx + (int)(0.8f * r * cosf(rad)), cy + (int)(0.8f * r * sinf(rad)),
-                   cx + (int)(r * cosf(rad)),        cy + (int)(r * sinf(rad)), true);
-    }
-    float rad = (180.0f + 180.0f * valor / maximo) * PI_F / 180.0f;   // ponteiro
-    oled_linha(cx, cy, cx + (int)(0.7f * r * cosf(rad)), cy + (int)(0.7f * r * sinf(rad)), true);
-    oled_circulo_cheio(cx, cy, 2, true);
-    oled_linha_h(cx - r, cy, 2 * r + 1, true);
-}
-
 void desenho_zzz(int x, int y, uint32_t quadro){
     for (int i = 0; i < 2; i++) {
         int fase = (int)((quadro / 2 + i * 10) % 20);    // cada "z" sobe e some

@@ -1,5 +1,8 @@
 # Plano de teste dos periféricos – placa GRUSEMB (projeto do Gabriel)
 
+> Este plano é do **firmware de teste** (branch `firmware-teste-perifericos`). Nesta branch o
+> firmware é a cafeteira com FreeRTOS: veja `EXPLICACAO_PROJETO.md`.
+
 Firmware em ESP-IDF v5.5.x + FreeRTOS para o ESP32 DevKit de 38 pinos.
 Cada periférico tem **um driver** em `components/` (GPIO configurado por `gpio_config_t`)
 e **uma task** em `main/tasks/`. As tasks trocam informação por um estado compartilhado

@@ -1,66 +1,69 @@
 /*
- * task_leds - LEDs D2, D3 e D4
- * Ao iniciar faz o autoteste: cada LED sozinho, depois os três juntos.
- * Depois, conforme o modo (trocado pelo BT2):
- *   BARRA      -> barra de 3 LEDs proporcional ao potenciômetro
- *                 (0-32 % = LED1 | 33-65 % = LED1+LED2 | 66-100 % = os três)
- *   SEQUENCIAL -> LED1 -> LED2 -> LED3, 300 ms cada
+ * task_leds - LED1 (GPIO26), LED2 (GPIO27), LED3 (GPIO14)
+ * Periódica: 50 ms. Só lê o estado e escolhe o padrão:
+ *
+ *   Desligada   LED1 dá uma piscadinha a cada 3 s (standby)
+ *   Aquecendo   LED1 pisca devagar; LED2 fixo se tem café na fila
+ *   Pronta      LED1 fixo
+ *   Preparando  barra de progresso: LED1 -> LED2 -> LED3, o próximo piscando
+ *   Café pronto os 3 piscam juntos (comemoração)
+ *   Manutenção  LED1 pisca (água) ou LED2 pisca (cápsulas)
+ *   Erro        LED3 fixo (pisca rápido se a falha é na flash)
  */
-#include <stdio.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "tarefas.h"
-#include "estado_placa.h"
+#include "cafeteira.h"
 #include "leds.h"
 
-#define AUTOTESTE_LED_MS      400
-#define PERIODO_LEDS_MS       50
-#define PASSO_SEQUENCIAL_MS   300
-
-static void autoteste_leds(void){
-    for (int i = 0; i < LEDS_QTD; i++) {
-        leds_mascara(1 << i);
-        printf("[task_leds] Autoteste: LED%d aceso\n", i + 1);
-        vTaskDelay(pdMS_TO_TICKS(AUTOTESTE_LED_MS));
-    }
-    leds_mascara(0x07);
-    printf("[task_leds] Autoteste: os 3 LEDs acesos\n");
-    vTaskDelay(pdMS_TO_TICKS(AUTOTESTE_LED_MS));
-    leds_apagar_todos();
-}
+#define PERIODO_LEDS_MS  50
 
 void task_leds(void *pvParameters){
-    autoteste_leds();
+    // Autoteste rápido: acende um por um
+    for (int i = 0; i < 3; i++) {
+        leds_mascara(1 << i);
+        vTaskDelay(pdMS_TO_TICKS(150));
+    }
+    leds_apagar_todos();
 
-    int passo = 0;
-    int tempo_passo_ms = 0;
-
+    TickType_t xUltimoAcordar = xTaskGetTickCount();
     while (1) {
-        estado_bloquear();
-        modo_leds_t modo = estado()->modo_leds;
-        int pot_pct      = estado()->pot_pct;
-        estado_liberar();
+        cafeteira_t c;
+        cafeteira_copiar(&c);
+        int64_t t = agora_ms();
+        bool rapido = (t / 150) % 2;
+        bool medio  = (t / 300) % 2;
+        bool lento  = (t / 800) % 2;
+        uint8_t m = 0;
 
-        if (modo == MODO_LEDS_BARRA) {
-            uint8_t mascara;
-            if (pot_pct < 33) {
-                mascara = 0x01;
-            } else if (pot_pct < 66) {
-                mascara = 0x03;
-            } else {
-                mascara = 0x07;
-            }
-            leds_mascara(mascara);
-            passo = 0;
-            tempo_passo_ms = 0;
-        } else {
-            leds_mascara(1 << passo);
-            tempo_passo_ms += PERIODO_LEDS_MS;
-            if (tempo_passo_ms >= PASSO_SEQUENCIAL_MS) {
-                tempo_passo_ms = 0;
-                passo = (passo + 1) % LEDS_QTD;
-            }
+        switch (c.estado) {
+        case EST_DESLIGADA:
+            m = (t % 3000 < 80) ? 0x01 : 0;
+            break;
+        case EST_AQUECENDO:
+            m = (lento ? 0x01 : 0) | (c.cafe_na_fila ? 0x02 : 0);
+            break;
+        case EST_PRONTA:
+            m = 0x01;
+            break;
+        case EST_PREPARANDO: {
+            int pct  = c.volume_alvo_ml ? (int)(c.volume_ml * 100) / c.volume_alvo_ml : 0;
+            int cheios = pct * 3 / 100;            // 0..3 LEDs completos
+            m = (uint8_t)((1 << cheios) - 1);
+            if (cheios < 3 && medio) m |= (uint8_t)(1 << cheios);
+            break;
         }
-        vTaskDelay(pdMS_TO_TICKS(PERIODO_LEDS_MS));
+        case EST_CAFE_PRONTO:
+            m = medio ? 0x07 : 0;
+            break;
+        case EST_MANUTENCAO:
+            m = (c.item_repor == REPOR_AGUA) ? (medio ? 0x01 : 0) : (medio ? 0x02 : 0);
+            break;
+        case EST_ERRO:
+            m = (c.motivos_erro & FALHA_NVS) ? (rapido ? 0x04 : 0) : 0x04;
+            break;
+        }
+        leds_mascara(m);
+        vTaskDelayUntil(&xUltimoAcordar, pdMS_TO_TICKS(PERIODO_LEDS_MS));
     }
 }

@@ -1,4 +1,4 @@
-/* fonte5x7.c - fonte 5x7 clássica, ASCII 0x20 (espaço) a 0x7E (~). Cada byte é uma coluna, bit0 em cima. */
+/* fonte5x7.c - fonte 5x7 clássica, ASCII 0x20 (espaço) a 0x7E (~) + 0x7F = grau. Cada byte é uma coluna, bit0 em cima. */
 #include <stdint.h>
 
 const uint8_t fonte5x7[][5] = {
@@ -97,4 +97,5 @@ const uint8_t fonte5x7[][5] = {
     {0x00,0x00,0x7F,0x00,0x00}, // |
     {0x00,0x41,0x36,0x08,0x00}, // }
     {0x08,0x04,0x08,0x10,0x08}, // ~
+    {0x00,0x06,0x09,0x09,0x06}, // 0x7F: simbolo de grau (OLED_GRAU)
 };

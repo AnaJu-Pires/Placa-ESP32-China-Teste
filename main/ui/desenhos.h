@@ -1,4 +1,4 @@
-/* desenhos.h - ilustrações da cafeteira para o OLED (xícara, carinhas, ícones) */
+// desenhos.h - desenhos do OLED (xicara, carinhas, icones)
 #pragma once
 
 #include <stdbool.h>
@@ -6,39 +6,38 @@
 
 typedef enum {
     CARA_FELIZ,
-    CARA_SORRISAO,       // boca aberta, olhos fechados de alegria (^ ^)
+    CARA_SORRISAO,       // ^ ^
     CARA_TRISTE,
     CARA_DORMINDO,
-    CARA_CONCENTRADA,    // aquecendo: boca reta e gotinha de suor
+    CARA_CONCENTRADA,    // aquecendo (gota de suor)
     CARA_SURPRESA,       // boca em "o"
     CARA_APAIXONADA,     // olhos de coração
     CARA_PISCANDO,
 } expressao_t;
 
-// Rosto redondo de raio r centrado em (cx, cy). 'quadro' anima piscadas e detalhes.
+// carinha de raio r no centro (cx, cy)
 void desenho_carinha(int cx, int cy, int r, expressao_t expressao, uint32_t quadro);
 
-// Xícara com pires: canto superior esquerdo em (x, y), ~30x24 px.
-// nivel_pct = café dentro (0..100). vapor = desenha fumacinha animada.
+// xicara ~30x24 a partir de (x, y), nivel 0-100, vapor = fumacinha
 void desenho_xicara(int x, int y, int nivel_pct, bool vapor, uint32_t quadro);
 
-// Bico da cafeteira com gotas caindo até y_fim (usado durante a extração)
+// bico c/ gotas caindo ate y_fim (extracao)
 void desenho_gotejando(int x, int y_bico, int y_fim, uint32_t quadro, int intensidade);
 
-// Termômetro vertical (x, y = topo), altura h, preenchido em pct
+// termometro de altura h
 void desenho_termometro(int x, int y, int h, int pct);
 
-// Barra de progresso com borda
+// barra de progresso
 void desenho_barra(int x, int y, int largura, int altura, int pct);
 
-// Ícones pequenos 7x8
+// icones pequenos
 void icone_gota(int x, int y);
 void icone_capsula(int x, int y, bool cheia);
 void icone_chama(int x, int y, uint32_t quadro);
 void icone_coracao(int x, int y);
 
-// "Zzz" subindo (cafeteira dormindo)
+// zzz (dormindo)
 void desenho_zzz(int x, int y, uint32_t quadro);
 
-// Tanque de água com nível
+// tanque de agua
 void desenho_tanque(int x, int y, int largura, int altura, int pct, uint32_t quadro);

@@ -1,4 +1,4 @@
-/* telas.h - desenha a tela certa para o estado atual da cafeteira */
+// telas.h - desenha a tela de acordo c/ o estado
 #pragma once
 
 #include <stdint.h>

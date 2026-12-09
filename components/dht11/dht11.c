@@ -1,12 +1,8 @@
 /*
- * dht11.c - protocolo de 1 fio do DHT11, implementado por software.
- *
- * 1) ESP32 puxa a linha para 0 por >= 18 ms (sinal de início) e solta.
- * 2) Sensor responde: 80 us em 0 e 80 us em 1.
- * 3) 40 bits: cada bit começa com ~50 us em 0; depois 26-28 us em 1 = bit 0, ~70 us em 1 = bit 1.
- * 4) Bytes: umidade int, umidade dec, temperatura int, temperatura dec, checksum.
- *
- * O pino trabalha em dreno aberto com o pull-up externo R1 (4k7).
+ * dht11.c - protocolo de 1 fio do DHT11 feito na mao
+ * start: ESP puxa p/ 0 por 18ms+ -> sensor responde 80us em 0 e 80us em 1
+ * dps vem 40 bits: ~50us em 0 + (26-28us em 1 = bit 0 | ~70us = bit 1)
+ * bytes: umid int, umid dec, temp int, temp dec, checksum
  */
 #include <stdbool.h>
 #include <stdint.h>
@@ -19,7 +15,7 @@
 
 static portMUX_TYPE s_dht_mux = portMUX_INITIALIZER_UNLOCKED;
 
-// Espera a linha sair do nível 'nivel'. Retorna quanto tempo (us) ela ficou nele, ou -1 em timeout.
+// espera o pino sair de 'nivel', retorna qto tempo ficou (us) ou -1 se der timeout
 static int esperar_nivel_mudar(int nivel, int timeout_us){
     int64_t inicio = esp_timer_get_time();
     while (gpio_get_level(PINO_DHT11) == nivel) {
@@ -33,13 +29,13 @@ static int esperar_nivel_mudar(int nivel, int timeout_us){
 esp_err_t dht11_configurar(void){
     gpio_config_t dht_conf = {
         .pin_bit_mask = (1ULL << PINO_DHT11),
-        .mode         = GPIO_MODE_INPUT_OUTPUT_OD,   // dreno aberto: escreve 0 ou solta a linha
-        .pull_up_en   = GPIO_PULLUP_ENABLE,          // reforça o pull-up externo
+        .mode         = GPIO_MODE_INPUT_OUTPUT_OD,   // dreno aberto
+        .pull_up_en   = GPIO_PULLUP_ENABLE,          // ajuda o pull-up externo
         .pull_down_en = GPIO_PULLDOWN_DISABLE,
         .intr_type    = GPIO_INTR_DISABLE
     };
     esp_err_t err = gpio_config(&dht_conf);
-    gpio_set_level(PINO_DHT11, 1);   // linha solta (repouso em 1)
+    gpio_set_level(PINO_DHT11, 1);   // repouso em 1
     return err;
 }
 
@@ -47,16 +43,16 @@ esp_err_t dht11_ler(int *temperatura_c, int *umidade_pct){
     uint8_t dados[5] = {0};
     bool falhou = false;
 
-    // Sinal de início: 20 ms em nível baixo (aqui pode bloquear a task, não precisa de precisão)
+    // start: 20ms em 0
     gpio_set_level(PINO_DHT11, 0);
     vTaskDelay(pdMS_TO_TICKS(20));
 
-    // A partir daqui o tempo é crítico (~5 ms): sem interrupções neste núcleo
+    // daqui p/ frente o tempo é critico, entao sem interrupcao
     portENTER_CRITICAL(&s_dht_mux);
     gpio_set_level(PINO_DHT11, 1);
     ets_delay_us(30);
 
-    // Resposta do sensor: 0 por ~80 us, depois 1 por ~80 us
+    // resposta do sensor (80us em 0, 80us em 1)
     if (esperar_nivel_mudar(1, 60) < 0 ||
         esperar_nivel_mudar(0, 100) < 0 ||
         esperar_nivel_mudar(1, 100) < 0) {
@@ -64,11 +60,11 @@ esp_err_t dht11_ler(int *temperatura_c, int *umidade_pct){
     }
 
     for (int i = 0; i < 40 && !falhou; i++) {
-        if (esperar_nivel_mudar(0, 80) < 0) {          // ~50 us em 0
+        if (esperar_nivel_mudar(0, 80) < 0) {          // ~50us em 0
             falhou = true;
             break;
         }
-        int tempo_alto = esperar_nivel_mudar(1, 100);   // 26-28 us = 0 | ~70 us = 1
+        int tempo_alto = esperar_nivel_mudar(1, 100);   // 26-28us = 0, ~70us = 1
         if (tempo_alto < 0) {
             falhou = true;
             break;

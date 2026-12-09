@@ -1,8 +1,8 @@
 /*
- * task_buzzer - buzzer ATIVO BZ1 (GPIO13 -> Q2)
- * Aperiódica: fica bloqueada na xFilaSons até alguma task pedir um som.
- * Como o buzzer é ativo (tom fixo), cada "melodia" é um ritmo de bipes.
- * Obs.: o buzzer é 5 V e só toca com a fonte de bancada ligada (não pelo USB).
+ * task_buzzer - buzzer ativo BZ1 (GPIO13), prioridade 2
+ * aperiodica: fica bloqueada na xFilaSons esperando pedido de som
+ * buzzer ativo tem tom fixo, entao cada som é só um ritmo de bipes
+ * obs: o buzzer é 5V, só pelo USB ele n toca
  */
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -42,7 +42,7 @@ void task_buzzer(void *pvParameters){
                     vTaskDelay(pdMS_TO_TICKS(r->bipes[i].desligado_ms));
                 }
             }
-            vTaskDelay(pdMS_TO_TICKS(40));   // separa um som do próximo
+            vTaskDelay(pdMS_TO_TICKS(40));   // pausa entre sons
         }
     }
 }

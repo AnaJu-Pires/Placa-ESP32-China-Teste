@@ -1,4 +1,4 @@
-/* potenciometro.c - ADC oneshot (ESP-IDF v5.x) com calibração por ajuste de reta (eFuse) */
+// leitura do pot pelo ADC oneshot c/ calibracao do eFuse
 #include <stdbool.h>
 #include "potenciometro.h"
 #include "placa_pinos.h"
@@ -9,7 +9,7 @@
 
 #define POT_ADC_UNIT     ADC_UNIT_1
 #define POT_ADC_CHANNEL  ADC_CHANNEL_6        // GPIO34
-#define POT_ADC_ATTEN    ADC_ATTEN_DB_12      // faixa de ~0 a 3,1 V
+#define POT_ADC_ATTEN    ADC_ATTEN_DB_12      // ~0 a 3,1V
 
 static const char *TAG = "potenciometro";
 

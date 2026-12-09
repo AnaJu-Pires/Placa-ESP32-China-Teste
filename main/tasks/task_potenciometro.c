@@ -1,8 +1,7 @@
 /*
- * task_potenciometro - RV1 no ADC1 canal 6 (GPIO34)
- * Periódica: 50 ms. Faz a média de 16 leituras descartando a menor e a maior
- * (o ADC do ESP32 é ruidoso) e publica o valor no estado.
- * Quem usa: task_maquina (receita, vazão durante o preparo, quantidade na manutenção).
+ * task_potenciometro - pot RV1 (GPIO34, ADC1 canal 6)
+ * periodica 50ms, prioridade 3
+ * media de 16 leituras tirando a maior e a menor (ADC do ESP32 tem mto ruido)
  */
 #include <limits.h>
 #include "freertos/FreeRTOS.h"

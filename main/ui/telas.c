@@ -1,17 +1,11 @@
 /*
- * telas.c - uma função por tela do OLED 128x64. Recebem uma CÓPIA do estado
- * (feita pela task_oled com o mutex), então desenham sem segurar o mutex.
+ * telas.c - 1 funcao por tela do OLED (128x64)
+ * recebem uma COPIA do estado, entao n precisa do mutex aqui
  *
- * Todas as telas seguem o mesmo gabarito:
- *
- *   y  0..8   BARRA DO TOPO   título à esquerda, chama + temperatura do bloco à direita
- *   y  9      linha
- *   y 11..52  CONTEÚDO        carinha sempre com raio 12, na coluna da esquerda
- *   y 54      linha
- *   y 56..63  RODAPÉ          dica dos botões; os avisos rápidos aparecem AQUI,
- *                             no lugar da dica, sem cobrir o conteúdo
- *
- * Texto: escala 1 (6x8) para informação, escala 2 (12x16) só para o número principal.
+ * gabarito de todas as telas:
+ *   y 0-8    topo: titulo + temp do bloco
+ *   y 11-52  conteudo (carinha r=12 na esquerda)
+ *   y 56-63  rodape: dica dos botoes ou aviso rapido
  */
 #include <stdio.h>
 #include <string.h>
@@ -24,24 +18,24 @@
 #include "oled.h"
 #include "config_cafeteira.h"
 
-// ---------------- gabarito ----------------
+// --- gabarito ---
 #define TOPO_LINHA_Y     9
-#define CONTEUDO_Y       11      // primeira linha útil
-#define CONTEUDO_FIM_Y   52      // última linha útil
+#define CONTEUDO_Y       11      // 1a linha util
+#define CONTEUDO_FIM_Y   52      // ultima linha util
 #define RODAPE_LINHA_Y   54
 #define RODAPE_TEXTO_Y   56
-#define LINHA_PASSO      8       // espaçamento das linhas de texto
+#define LINHA_PASSO      8       // espaco entre linhas
 #define COLUNA_TEXTO_X   32      // texto ao lado da carinha
-#define CARA_RAIO        12      // tamanho padrão de todas as carinhas
-#define CARA_X           14      // posição padrão (coluna da esquerda)
+#define CARA_RAIO        12      // raio padrao da carinha
+#define CARA_X           14      // posicao padrao
 #define CARA_Y           31
 
 static int limitar(int v, int min, int max){ return v < min ? min : (v > max ? max : v); }
 
-// y da linha n de texto na área de conteúdo (0 a 4)
+// y da linha n (0 a 4)
 static int linha_y(int n){ return CONTEUDO_Y + n * LINHA_PASSO; }
 
-// Barra do topo: título à esquerda; à direita, texto extra (ex.: "2/6") ou a temperatura
+// topo: titulo na esq, temp (ou "2/6") na dir
 static void topo(const cafeteira_t *c, const char *titulo, const char *direita, uint32_t quadro){
     char temp[16];
     oled_texto(0, 0, titulo, 1, true);
@@ -57,7 +51,7 @@ static void topo(const cafeteira_t *c, const char *titulo, const char *direita, 
     oled_linha_h(0, TOPO_LINHA_Y, OLED_LARGURA, true);
 }
 
-// Rodapé: mostra o aviso rápido (invertido) se houver; senão, a dica da tela
+// rodape: aviso (invertido) se tiver, senao a dica
 static void rodape(const cafeteira_t *c, const char *dica){
     if (agora_ms() < c->aviso_ate_ms && c->aviso[0]) {
         oled_retangulo_cheio(0, RODAPE_LINHA_Y, OLED_LARGURA, OLED_ALTURA - RODAPE_LINHA_Y, true);
@@ -74,7 +68,7 @@ static void carinha(expressao_t expressao, uint32_t quadro){
     desenho_carinha(CARA_X, CARA_Y, CARA_RAIO, expressao, quadro);
 }
 
-// ---------------- abertura ----------------
+// --- abertura ---
 
 void tela_abertura(uint32_t quadro){
     int pct = limitar((int)quadro * 5, 0, 100);
@@ -83,7 +77,7 @@ void tela_abertura(uint32_t quadro){
     oled_texto_centralizado(52, "FreeRTOS + ESP32", 1, true);
 }
 
-// ---------------- telas por estado ----------------
+// --- 1 tela por estado ---
 
 static void tela_desligada(const cafeteira_t *c, uint32_t quadro){
     char txt[40];
@@ -91,7 +85,7 @@ static void tela_desligada(const cafeteira_t *c, uint32_t quadro){
     topo(c, eco ? "ECONOMIA" : "DESLIGADA", NULL, quadro);
 
     desenho_carinha(64, 28, CARA_RAIO, CARA_DORMINDO, quadro);
-    desenho_zzz(78, 18, quadro);   // sobe de y=30 até y=11 (não invade a barra do topo)
+    desenho_zzz(78, 18, quadro);   // n invade o topo
 
     if (c->temp_bloco_c > c->temp_ambiente_c + 3) {
         snprintf(txt, sizeof(txt), "bloco esfriando");
@@ -136,7 +130,7 @@ static void tela_pronta(const cafeteira_t *c, uint32_t quadro){
     char txt[40];
     topo(c, "PRONTA", NULL, quadro);
 
-    // A carinha muda de humor conforme o estoque
+    // carinha triste se faltar estoque
     expressao_t cara = CARA_FELIZ;
     if (c->agua_ml < cafe_volume_ml(c->cafe) || c->capsulas < cafe_capsulas(c->cafe)) cara = CARA_TRISTE;
     else if ((quadro / 60) % 4 == 3)                                                   cara = CARA_PISCANDO;
@@ -152,13 +146,13 @@ static void tela_pronta(const cafeteira_t *c, uint32_t quadro){
     int nivel = c->cafe == CAFE_AGUA_QUENTE ? 100 : 30 + c->cafe * 35;
     desenho_xicara(98, 11, nivel, true, quadro);
 
-    // Seletor das 4 receitas (posição do potenciômetro)
+    // seletor das 4 receitas (pot)
     for (int i = 0; i < RECEITA_QTD; i++) {
         if (i == (int)c->cafe) oled_retangulo_cheio(92 + i * 9, 48, 7, 4, true);
         else                   oled_retangulo(92 + i * 9, 48, 7, 4, true);
     }
 
-    // Estoque (na mesma linha do seletor, à esquerda)
+    // estoque
     icone_gota(COLUNA_TEXTO_X, 46);
     snprintf(txt, sizeof(txt), "%d", c->agua_ml);
     x = oled_texto(COLUNA_TEXTO_X + 7, 46, txt, 1, true);
@@ -180,16 +174,16 @@ static void tela_preparando(const cafeteira_t *c, uint32_t quadro){
     topo(c, txt, NULL, quadro);
     int pct = c->volume_alvo_ml ? (int)(c->volume_ml * 100 / c->volume_alvo_ml) : 0;
 
-    // Xícara embaixo do bico, à esquerda (mesma posição nas duas fases)
+    // xicara embaixo do bico
     const int xic_x = 6, xic_y = 25, bico_x = 17, bico_y = 14;
 
     if (c->fase == FASE_PRESSURIZANDO) {
         desenho_gotejando(bico_x, bico_y, bico_y, quadro, 0);
         desenho_xicara(xic_x, xic_y, 0, false, quadro);
-        // Fase inicial (bomba enchendo o circuito antes da 1ª gota): só o que o usuário precisa saber
+        // pressurizando (antes da 1a gota)
         oled_texto(40, linha_y(0), "Preparando a", 1, true);
         oled_texto(40, linha_y(1), "capsula...", 1, true);
-        for (int i = 0; i < 3; i++) {                     // três pontinhos animados
+        for (int i = 0; i < 3; i++) {                     // pontinhos animados
             if ((quadro / 3) % 4 > (uint32_t)i) oled_circulo_cheio(44 + i * 8, 34, 2, true);
         }
         snprintf(txt, sizeof(txt), "faltam %ds", c->preparo_restante_s);
@@ -198,7 +192,7 @@ static void tela_preparando(const cafeteira_t *c, uint32_t quadro){
         return;
     }
 
-    // Extraindo: gotas proporcionais à vazão e xícara enchendo
+    // extraindo: gotas conforme a vazao
     desenho_gotejando(bico_x, bico_y, xic_y + 9, quadro, (int)(c->vazao_ml_s * 1.5f));
     desenho_xicara(xic_x, xic_y, pct, false, quadro);
 
@@ -221,7 +215,7 @@ static void tela_cafe_pronto(const cafeteira_t *c, uint32_t quadro){
     carinha(((quadro / 10) % 2) ? CARA_APAIXONADA : CARA_SORRISAO, quadro);
 
     desenho_xicara(46, 15, 100, true, quadro);
-    int sobe = (int)(quadro % 12);                 // corações subindo da xícara
+    int sobe = (int)(quadro % 12);                 // coracoes subindo
     icone_coracao(36, 40 - sobe);
     icone_coracao(78, 40 - (sobe + 6) % 12);
 
@@ -280,7 +274,7 @@ static void tela_manutencao(const cafeteira_t *c, uint32_t quadro){
     rodape(c, "BT2 ok  BT1 troca");
 }
 
-// ---------------- páginas de informação (BT1 curto) ----------------
+// --- paginas de info (BT1) ---
 
 static void topo_pagina(const cafeteira_t *c, const char *titulo, pagina_t pagina, uint32_t quadro){
     char num[16];
@@ -308,7 +302,7 @@ static void pagina_estoque(const cafeteira_t *c, uint32_t quadro){
     for (int i = 0; i < CAPSULAS_MAX; i++) {
         icone_capsula(COLUNA_TEXTO_X + i * 10, linha_y(1) + 1, i < c->capsulas);
     }
-    // Quantas vezes ainda dá para fazer a receita escolhida no POT
+    // qtas vezes ainda da p/ fazer a receita
     oled_texto(COLUNA_TEXTO_X, linha_y(3), "Ainda da para:", 1, true);
     int vezes = c->agua_ml / cafe_volume_ml(c->cafe);
     if (cafe_capsulas(c->cafe) > 0 && c->capsulas < vezes) vezes = c->capsulas;
@@ -365,7 +359,7 @@ static void pagina_rtos(const cafeteira_t *c, uint32_t quadro){
     rodape(c, "BT1: volta ao inicio");
 }
 
-// ---------------- ponto de entrada ----------------
+// --- chamada pela task_oled ---
 
 void telas_desenhar(const cafeteira_t *c, uint32_t quadro){
     oled_limpar();

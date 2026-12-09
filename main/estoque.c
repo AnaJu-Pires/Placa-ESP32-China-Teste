@@ -1,9 +1,6 @@
 /*
- * estoque.c - persistência na NVS (mesma ideia do projeto cafeteira-esp32-adaptada)
- *
- * Um único registro (blob) com versão: água, cápsulas, preparo em andamento e
- * estatísticas. O estoque da RAM só muda depois que a gravação deu certo.
- * Só a task_maquina chama estas funções.
+ * estoque.c - salva agua, capsulas e estatisticas na flash (NVS)
+ * tudo num blob só c/ versao. só a task_maquina chama
  */
 #include <stdio.h>
 #include "estoque.h"
@@ -80,7 +77,7 @@ esp_err_t estoque_iniciar(estoque_t *dados){
     erro = nvs_get_blob(memoria, NVS_CHAVE, &registro, &tamanho);
     nvs_close(memoria);
 
-    // Primeiro uso, registro de outra versão ou dado corrompido: volta ao inicial
+    // 1o uso ou dado invalido: volta p/ o inicial
     if (erro != ESP_OK || tamanho != sizeof(registro) || !dados_validos(&registro)) {
         if (erro != ESP_OK && erro != ESP_ERR_NVS_NOT_FOUND &&
             erro != ESP_ERR_NVS_INVALID_LENGTH) {

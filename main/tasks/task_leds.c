@@ -1,21 +1,16 @@
 /*
- * task_leds - LEDs coloridos: vermelho, verde e azul (LED1/2/3 = GPIO 26/27/14)
- * Periódica: 50 ms. Só lê o estado e escolhe o padrão. O índice de cada cor
- * fica em config_cafeteira.h (LED_VERMELHO, LED_VERDE, LED_AZUL).
+ * task_leds - LED vermelho, verde e azul (GPIO 26/27/14)
+ * periodica 50ms, prioridade 2. só le o estado e escolhe o padrao
  *
- * Significado das cores:
- *   VERMELHO = calor / alerta   (resistência ligada ou erro)
- *   VERDE    = pronta / ok
- *   AZUL     = água em movimento (café saindo, fila, reposição de água)
- *
- *   Desligada    tudo apagado
- *   Economia     verde dá uma piscadinha a cada 3 s
- *   Aquecendo    vermelho pisca devagar; azul fixo se tem café na fila
- *   Pronta       verde fixo; vermelho acende junto quando o termostato liga o relé
- *   Preparando   azul pisca mais rápido quanto maior a vazão (mL/s); vermelho = relé
- *   Café pronto  vermelho -> verde -> azul girando (comemoração)
- *   Manutenção   azul pisca (água) ou verde pisca (cápsulas)
- *   Erro         vermelho fixo (pisca rápido se a falha é na flash)
+ *   vermelho = calor/erro | verde = pronta | azul = agua
+ *   desligada   -> tudo apagado
+ *   economia    -> verde pisca a cada 3s
+ *   aquecendo   -> vermelho pisca devagar (azul fixo se tem cafe na fila)
+ *   pronta      -> verde fixo (vermelho = rele ligado)
+ *   preparando  -> azul pisca conforme a vazao
+ *   cafe pronto -> as 3 cores girando
+ *   manutencao  -> azul pisca (agua) ou verde pisca (capsula)
+ *   erro        -> vermelho fixo (pisca rapido se for erro na flash)
  */
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -27,7 +22,7 @@
 #define PERIODO_LEDS_MS  50
 
 void task_leds(void *pvParameters){
-    // Autoteste rápido: vermelho, verde, azul
+    // teste rapido dos LEDs no boot
     const int ordem[3] = { LED_VERMELHO, LED_VERDE, LED_AZUL };
     for (int i = 0; i < 3; i++) {
         leds_apagar_todos();
@@ -36,7 +31,7 @@ void task_leds(void *pvParameters){
     }
     leds_apagar_todos();
 
-    int64_t fase_azul_ms = 0;   // acumula "tempo de vazão" para piscar o azul no ritmo da água
+    int64_t fase_azul_ms = 0;   // p/ piscar o azul no ritmo da vazao
     TickType_t xUltimoAcordar = xTaskGetTickCount();
     while (1) {
         cafeteira_t c;
@@ -62,7 +57,7 @@ void task_leds(void *pvParameters){
             vermelho = c.rele_ligado;
             break;
         case EST_PREPARANDO:
-            // 1 mL/s pisca 1 vez por segundo, 3 mL/s pisca 3 vezes, ...
+            // 1 mL/s = 1 piscada/s, 3 mL/s = 3...
             fase_azul_ms += (int64_t)(c.vazao_ml_s * PERIODO_LEDS_MS);
             azul     = c.fase == FASE_PRESSURIZANDO ? rapido : (fase_azul_ms % 1000) < 500;
             vermelho = c.rele_ligado;

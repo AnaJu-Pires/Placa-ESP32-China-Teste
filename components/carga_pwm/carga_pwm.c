@@ -1,4 +1,4 @@
-/* carga_pwm.c - LEDC gerando o PWM da carga. Nível alto no GPIO = MOSFET conduzindo (não invertido). */
+// PWM da carga no J5 usando o LEDC (nivel alto = MOSFET conduz)
 #include "carga_pwm.h"
 #include "placa_pinos.h"
 #include "driver/ledc.h"
@@ -28,7 +28,7 @@ esp_err_t carga_pwm_configurar(void){
         .timer_sel  = CARGA_LEDC_TIMER,
         .intr_type  = LEDC_INTR_DISABLE,
         .gpio_num   = PINO_PWM_CARGA,
-        .duty       = 0,               // carga começa desligada
+        .duty       = 0,               // comeca desligada
         .hpoint     = 0
     };
     return ledc_channel_config(&ledc_channel);

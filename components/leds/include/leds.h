@@ -1,4 +1,4 @@
-/* leds.h - driver dos 3 LEDs da placa (D2, D3, D4) */
+// leds.h - LEDs D2, D3 e D4
 #pragma once
 
 #include <stdbool.h>

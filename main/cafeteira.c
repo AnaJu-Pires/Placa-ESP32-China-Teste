@@ -1,4 +1,4 @@
-/* cafeteira.c - estado compartilhado, filas e semáforos entre as tasks */
+// estado compartilhado + filas e semaforos entre as tasks
 #include <string.h>
 #include "cafeteira.h"
 #include "config_cafeteira.h"
@@ -45,7 +45,7 @@ void cafeteira_enviar_evento(tipo_evento_t tipo){
 }
 
 void cafeteira_tocar(som_t som){
-    xQueueSend(xFilaSons, &som, 0);   // fila cheia: o som é descartado, ninguém trava
+    xQueueSend(xFilaSons, &som, 0);   // timeout 0: se a fila tiver cheia perde o som mas n trava
 }
 
 void cafeteira_redesenhar(void){

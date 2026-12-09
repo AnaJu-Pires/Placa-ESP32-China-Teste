@@ -1,11 +1,8 @@
 /*
- * task_oled - display SSD1306 128x64 no I2C (SDA 21 / SCL 22, endereço 0x3C)
- *
- * ~10 quadros por segundo: espera o semáforo xSemaforoTela por até 100 ms.
- * Se a task_maquina sinalizar (botão, troca de estado), redesenha na hora;
- * senão redesenha por tempo, para as animações continuarem.
- * Copia o estado com o mutex e desenha com a cópia (o mutex fica preso só
- * alguns microssegundos, e não os ~25 ms da transferência I2C).
+ * task_oled - OLED SSD1306 128x64 (I2C, 0x3C), prioridade 1
+ * ~10 fps: espera o xSemaforoTela por ate 100ms. se a maquina der Give redesenha
+ * na hora, senao redesenha pelo timeout (p/ animacao continuar)
+ * copia o estado c/ mutex e desenha c/ a copia (n segura o mutex durante o I2C)
  */
 #include <stdio.h>
 #include "freertos/FreeRTOS.h"
@@ -37,7 +34,7 @@ void task_oled(void *pvParameters){
         vTaskDelay(pdMS_TO_TICKS(5000));
     }
 
-    // Animação de abertura: xícara enchendo
+    // animacao de abertura
     for (uint32_t q = 0; q < QUADROS_ABERTURA; q++) {
         oled_limpar();
         tela_abertura(q);

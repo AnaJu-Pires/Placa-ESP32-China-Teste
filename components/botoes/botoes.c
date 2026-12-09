@@ -1,10 +1,9 @@
-/* botoes.c - driver das entradas digitais da placa */
+// driver dos botoes BT1, BT2 e da chave DIP
 #include "botoes.h"
 #include "placa_pinos.h"
 
 esp_err_t botoes_configurar(void){
-    // A placa já tem pull-up externo de 10k em cada entrada.
-    // O pull-up interno também é ligado: não atrapalha e cobre um resistor esquecido na montagem.
+    // placa ja tem pull-up de 10k, liguei o interno tb por garantia
     gpio_config_t btn_conf = {
         .pin_bit_mask = (1ULL << PINO_BOTAO1) |
                         (1ULL << PINO_BOTAO2) |

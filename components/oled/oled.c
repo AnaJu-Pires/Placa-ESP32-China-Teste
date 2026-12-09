@@ -1,4 +1,4 @@
-/* oled.c - driver mínimo do SSD1306 por I2C (driver i2c_master do ESP-IDF v5.x) */
+// driver simples do SSD1306 por I2C
 #include <stdlib.h>
 #include <string.h>
 #include "oled.h"
@@ -7,7 +7,7 @@
 
 #define I2C_TIMEOUT_MS   50
 
-extern const uint8_t fonte5x7[][5];   // fonte5x7.c (ASCII 0x20 a 0x7E + grau em 0x7F)
+extern const uint8_t fonte5x7[][5];   // ta no fonte5x7.c
 
 static i2c_master_bus_handle_t s_barramento = NULL;
 static i2c_master_dev_handle_t s_oled       = NULL;
@@ -20,7 +20,7 @@ esp_err_t i2c_placa_configurar(void){
         .scl_io_num          = PINO_I2C_SCL,
         .clk_source          = I2C_CLK_SRC_DEFAULT,
         .glitch_ignore_cnt   = 7,
-        .flags.enable_internal_pullup = true,   // a placa já tem R2/R13 de 4k7
+        .flags.enable_internal_pullup = true,   // placa ja tem pull-up 4k7
     };
     return i2c_new_master_bus(&bus_conf, &s_barramento);
 }
@@ -37,7 +37,7 @@ int i2c_placa_escanear(uint8_t *enderecos, int maximo){
 
 static esp_err_t oled_comandos(const uint8_t *cmds, size_t qtd){
     uint8_t buf[32];
-    buf[0] = 0x00;   // byte de controle: comandos
+    buf[0] = 0x00;   // 0x00 = comando
     memcpy(&buf[1], cmds, qtd);
     return i2c_master_transmit(s_oled, buf, qtd + 1, I2C_TIMEOUT_MS);
 }
@@ -54,7 +54,7 @@ esp_err_t oled_configurar(uint8_t endereco){
     }
 
     const uint8_t init[] = {
-        0xAE,                               // display desligado
+        0xAE,                               // desliga display
         0xD5, 0x80,                         // clock
         0xA8, OLED_ALTURA - 1,              // multiplex (63 ou 31)
         0xD3, 0x00,                         // offset
@@ -68,8 +68,8 @@ esp_err_t oled_configurar(uint8_t endereco){
         0xD9, 0xF1,                         // pré-carga
         0xDB, 0x40,                         // VCOMH
         0xA4,                               // mostra a RAM
-        0xA6,                               // modo normal (não invertido)
-        0xAF                                // display ligado
+        0xA6,                               // normal (n invertido)
+        0xAF                                // liga display
     };
     err = oled_comandos(init, sizeof(init));
     if (err == ESP_OK) {
@@ -87,13 +87,13 @@ void oled_escrever(int linha, int coluna, const char *texto){
     oled_texto(coluna * 6, linha * 8, texto, 1, true);
 }
 
-// ---------------- Primitivas gráficas ----------------
+// --- funcoes de desenho ---
 
 void oled_pixel(int x, int y, bool cor){
     if (x < 0 || x >= OLED_LARGURA || y < 0 || y >= OLED_ALTURA) {
-        return;   // fora da tela: ignora (permite desenhar parcialmente fora)
+        return;   // fora da tela
     }
-    // SSD1306: cada byte é uma coluna de 8 pixels de uma "página" (bit0 = pixel de cima)
+    // cada byte = 8 pixels em pe de 1 pagina (bit0 em cima)
     uint8_t *byte = &s_buffer[(y / 8) * OLED_LARGURA + x];
     if (cor) {
         *byte |=  (uint8_t)(1 << (y % 8));
@@ -110,7 +110,7 @@ void oled_linha_v(int x, int y, int altura, bool cor){
     for (int i = 0; i < altura; i++) oled_pixel(x, y + i, cor);
 }
 
-// Algoritmo de Bresenham (só soma e compara inteiros)
+// linha por Bresenham (só inteiros)
 void oled_linha(int x0, int y0, int x1, int y1, bool cor){
     int dx = abs(x1 - x0), sx = x0 < x1 ? 1 : -1;
     int dy = -abs(y1 - y0), sy = y0 < y1 ? 1 : -1;
@@ -146,7 +146,7 @@ void oled_retangulo_arredondado(int x, int y, int largura, int altura, bool cor)
     oled_pixel(x + largura - 2, y + altura - 2, cor);
 }
 
-// Algoritmo do ponto médio: desenha os 8 octantes de uma vez
+// circulo pelo ponto medio (8 octantes)
 void oled_circulo(int xc, int yc, int raio, bool cor){
     int x = raio, y = 0, erro = 1 - raio;
     while (x >= y) {
@@ -211,7 +211,7 @@ int oled_texto(int x, int y, const char *texto, int escala, bool cor){
 
 int oled_texto_largura(const char *texto, int escala){
     int n = (int)strlen(texto);
-    return n == 0 ? 0 : n * 6 * escala - escala;   // sem o espaço depois do último
+    return n == 0 ? 0 : n * 6 * escala - escala;   // tira o espaco do ultimo char
 }
 
 void oled_texto_centralizado(int y, const char *texto, int escala, bool cor){
@@ -228,9 +228,9 @@ esp_err_t oled_atualizar(void){
     };
     esp_err_t err = oled_comandos(janela, sizeof(janela));
 
-    // Envia o buffer em blocos de 128 bytes (uma página por vez)
+    // manda 1 pagina (128 bytes) por vez
     uint8_t bloco[OLED_LARGURA + 1];
-    bloco[0] = 0x40;   // byte de controle: dados
+    bloco[0] = 0x40;   // 0x40 = dados
     for (int pagina = 0; pagina < OLED_ALTURA / 8 && err == ESP_OK; pagina++) {
         memcpy(&bloco[1], &s_buffer[pagina * OLED_LARGURA], OLED_LARGURA);
         err = i2c_master_transmit(s_oled, bloco, sizeof(bloco), I2C_TIMEOUT_MS);

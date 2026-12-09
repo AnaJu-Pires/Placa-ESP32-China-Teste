@@ -1,4 +1,4 @@
-/* buzzer.c - buzzer ativo: basta nível alto no GPIO para soar (o próprio buzzer gera o tom) */
+// buzzer ativo: nivel alto ja faz apitar (tom fixo)
 #include "buzzer.h"
 #include "placa_pinos.h"
 

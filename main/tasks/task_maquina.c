@@ -1,17 +1,15 @@
 /*
- * task_maquina - máquina de estados da cafeteira (o "cérebro")
+ * task_maquina - maquina de estados (o "cerebro"), prioridade 3
+ * espera na xFilaEventos por ate 50ms: chegou evento trata na hora,
+ * senao faz a parte q depende do tempo (aquecer, extrair, inatividade)
+ * n mexe em GPIO, só escreve no estado e as outras tasks aplicam
  *
- * Fica bloqueada na xFilaEventos por no máximo 50 ms: reage na hora a um botão,
- * à chave DIP ou a um comando da UART e, a cada 50 ms, atualiza o que depende
- * do tempo (aquecimento, extração, inatividade). Nunca mexe direto em GPIO:
- * só escreve no estado compartilhado e as tasks dos periféricos aplicam.
- *
- *   DESLIGADA --chave DIP ON--> AQUECENDO --86 °C--> PRONTA --BT2--> PREPARANDO
- *   PREPARANDO --fim--> CAFE_PRONTO --4 s--> PRONTA
- *   PRONTA --BT2 sem água/cápsula--> ERRO --repôs--> PRONTA
- *   PRONTA/AQUECENDO/ERRO --BT1 3 s--> MANUTENCAO --BT1 3 s--> PRONTA/AQUECENDO
- *   PRONTA/ERRO/MANUTENCAO --90 s parada--> ECO --qualquer botão--> AQUECENDO/PRONTA
- *   qualquer estado --chave DIP OFF--> DESLIGADA
+ *   DESLIGADA --DIP ON--> AQUECENDO --86C--> PRONTA --BT2--> PREPARANDO
+ *   PREPARANDO --fim--> CAFE_PRONTO --4s--> PRONTA
+ *   PRONTA --BT2 sem agua/capsula--> ERRO --repos--> PRONTA
+ *   PRONTA/AQUECENDO/ERRO --BT1 3s--> MANUTENCAO --BT1 3s--> PRONTA/AQUECENDO
+ *   PRONTA/ERRO/MANUTENCAO --90s parada--> ECO --botao--> AQUECENDO/PRONTA
+ *   qq estado --DIP OFF--> DESLIGADA
  */
 #include <stdio.h>
 #include <string.h>
@@ -27,19 +25,19 @@
 
 #define PERIODO_MAQUINA_MS  50
 
-// ---------------- dados privados da máquina ----------------
-static cafeteira_t m;              // cópia de trabalho; publicada no fim de cada ciclo
+// --- variaveis da maquina ---
+static cafeteira_t m;              // copia local, publica no fim do ciclo
 static estoque_t   estoque;
 static bool        falha_nvs = false;
-static int         volume_gravado = 0;     // água do café atual já descontada na flash
-static int         pot_inicio_pct = 0;     // posição do pot quando o café começou
+static int         volume_gravado = 0;     // agua ja descontada na flash
+static int         pot_inicio_pct = 0;     // pot no inicio do cafe
 static int64_t     inicio_fase_ms = 0;
 static int64_t     cafe_pronto_ate_ms = 0;
 static int64_t     ultima_atividade_ms = 0;
 static int64_t     pagina_ate_ms = 0;
 static int         zona_cafe = CAFE_ESPRESSO;
 
-// ---------------- utilidades ----------------
+// --- auxiliares ---
 
 static void aviso(const char *texto){
     strncpy(m.aviso, texto, sizeof(m.aviso) - 1);
@@ -62,7 +60,7 @@ static void mostrar_estoque(void){
            (unsigned long)estoque.total_cafes);
 }
 
-// Só troca o estoque da RAM se o novo valor foi gravado na flash
+// só atualiza a RAM se gravou na flash
 static bool confirmar_estoque(estoque_t novo){
     esp_err_t erro = estoque_salvar(&novo);
     if (erro != ESP_OK) {
@@ -77,7 +75,7 @@ static bool confirmar_estoque(estoque_t novo){
     return true;
 }
 
-// Quanto o pedido gasta: a receita dupla usa o dobro de água e de cápsulas
+// duplo gasta o dobro
 static int volume_pedido(bool duplo)   { return cafe_volume_ml(m.cafe) * (duplo ? 2 : 1); }
 static int capsulas_pedido(bool duplo) { return cafe_capsulas(m.cafe) * (duplo ? 2 : 1); }
 
@@ -89,7 +87,7 @@ static uint8_t motivos_falta(bool duplo){
     return motivos;
 }
 
-// Escolhe uma de n opções pela posição do pot, com histerese para não oscilar
+// escolhe 1 de n opcoes pelo pot (c/ histerese)
 static int pot_zona(int n, int atual){
     int pot = m.pot_bruto;
     int zona = atual;
@@ -102,7 +100,7 @@ static int pot_zona(int n, int atual){
     return zona;
 }
 
-// ---------------- energia ----------------
+// --- liga/desliga ---
 
 static void ligar(void){
     if (!m.chave_geral) {
@@ -125,13 +123,13 @@ static void ligar(void){
            m.dht_valido ? "DHT11" : "padrao", TEMP_ALVO_C);
     mostrar_estoque();
     cafeteira_tocar(SOM_LIGAR);
-    // Religou logo depois de desligar: o bloco ainda está quente
+    // se o bloco ainda ta quente ja vai p/ PRONTA
     mudar_estado(m.temp_bloco_c >= TEMP_MIN_PREPARO_C ? EST_PRONTA : EST_AQUECENDO);
 }
 
 static void cancelar_preparo(void);
 
-// Desliga a resistência e a bomba. 'destino' = DESLIGADA (chave OFF) ou ECO (dormindo)
+// desliga resistencia e bomba. destino = DESLIGADA ou ECO
 static void desligar(estado_maquina_t destino, const char *motivo){
     if (m.estado == EST_PREPARANDO) {
         cancelar_preparo();
@@ -145,7 +143,7 @@ static void desligar(estado_maquina_t destino, const char *motivo){
     cafeteira_tocar(SOM_DESLIGAR);
 }
 
-// ---------------- preparo ----------------
+// --- preparo ---
 
 static void iniciar_preparo(bool duplo){
     m.duplo = duplo;
@@ -159,7 +157,7 @@ static void iniciar_preparo(bool duplo){
         cafeteira_tocar(SOM_ERRO);
         return;
     }
-    // A cápsula é descontada ao iniciar; a água, durante a extração
+    // capsula desconta no inicio, agua durante a extracao
     estoque_t novo = estoque;
     novo.capsulas -= capsulas_pedido(duplo);
     novo.preparando = true;
@@ -236,7 +234,7 @@ static void atualizar_preparo(float dt_s){
         return;
     }
 
-    // Vazão em mL/s: segue a receita, ou o pot depois que ele for mexido
+    // vazao da receita, ou do pot se mexer nele
     if (!m.vazao_pelo_pot && abs(m.pot_pct - pot_inicio_pct) >= POT_CAPTURA_PCT) {
         m.vazao_pelo_pot = true;
         aviso("Vazao no POT");
@@ -245,7 +243,7 @@ static void atualizar_preparo(float dt_s){
         m.vazao_alvo_ml_s = (VAZAO_MIN_DECIMOS +
                              (VAZAO_MAX_DECIMOS - VAZAO_MIN_DECIMOS) * m.pot_pct / 100) / 10.0f;
     }
-    // Rampa: a vazão real não muda de uma vez (a bomba tem inércia)
+    // rampa (bomba tem inercia)
     float passo = ACELERACAO_VAZAO * dt_s;
     if (m.vazao_ml_s < m.vazao_alvo_ml_s) {
         m.vazao_ml_s = (m.vazao_ml_s + passo > m.vazao_alvo_ml_s) ? m.vazao_alvo_ml_s : m.vazao_ml_s + passo;
@@ -257,7 +255,7 @@ static void atualizar_preparo(float dt_s){
     float falta = m.volume_alvo_ml - m.volume_ml;
     m.preparo_restante_s = (int)(falta / (m.vazao_alvo_ml_s > 0.1f ? m.vazao_alvo_ml_s : 0.1f) + 0.99f);
 
-    // A cada 10 mL grava na flash: se a placa reiniciar, a conta da água erra < 10 mL
+    // grava a cada 10mL (se reiniciar erra no max 10mL)
     while (m.volume_ml >= volume_gravado + PASSO_GRAVACAO_ML &&
            volume_gravado + PASSO_GRAVACAO_ML < m.volume_alvo_ml) {
         estoque_t novo = estoque;
@@ -274,7 +272,7 @@ static void atualizar_preparo(float dt_s){
     }
 }
 
-// ---------------- fila do aquecimento ----------------
+// --- cafe na fila (pediu aquecendo) ---
 
 static void alternar_fila(bool duplo){
     if (m.cafe_na_fila) {
@@ -294,7 +292,7 @@ static void alternar_fila(bool duplo){
     cafeteira_tocar(SOM_CONFIRMAR);
 }
 
-// ---------------- manutenção ----------------
+// --- manutencao ---
 
 static int espaco_livre(void){
     return m.item_repor == REPOR_AGUA ? AGUA_MAX_ML - estoque.agua_ml
@@ -363,7 +361,7 @@ static void reabastecer(void){
     cafeteira_tocar(SOM_CONFIRMAR);
 }
 
-// ---------------- eventos ----------------
+// --- eventos ---
 
 static void proxima_pagina(void){
     m.pagina = (pagina_t)((m.pagina + 1) % PAG_QTD);
@@ -372,18 +370,17 @@ static void proxima_pagina(void){
 }
 
 /*
- * Controles:
- *   Chave DIP ON/OFF  liga / desliga de verdade (corta resistência e bomba na hora)
- *   BT1 curto         próxima página de informação | cancela o café | troca o item da manutenção
- *   BT1 3 s           entra / sai da manutenção
- *   BT2 curto         faz a receita (aquecendo: põe na fila) | confirma a reposição
- *   BT2 1,5 s         faz a receita DUPLA (2x água e 2x cápsulas)
- *   Qualquer botão    acorda do modo economia
+ *   DIP ON/OFF  liga/desliga (corta resistencia e bomba na hora)
+ *   BT1 curto   prox pagina | cancela cafe | troca item na manutencao
+ *   BT1 3s      entra/sai da manutencao
+ *   BT2 curto   faz cafe (aquecendo = fila) | confirma reposicao
+ *   BT2 1,5s    duplo
+ *   qq botao    acorda do modo economia
  */
 static void tratar_evento(tipo_evento_t evt){
     ultima_atividade_ms = agora_ms();
 
-    // Chave geral: vale em qualquer estado
+    // DIP vale em qq estado
     if (evt == EVT_CHAVE_OFF) {
         if (m.estado != EST_DESLIGADA) desligar(EST_DESLIGADA, "chave geral OFF");
         return;
@@ -404,13 +401,13 @@ static void tratar_evento(tipo_evento_t evt){
         return;
     }
     if (m.estado == EST_ECO) {
-        if (botao || evt == EVT_CMD_ACORDAR) ligar();   // qualquer botão acorda
+        if (botao || evt == EVT_CMD_ACORDAR) ligar();   // qq botao acorda
         return;
     }
     if (m.estado == EST_CAFE_PRONTO) {
-        mudar_estado(EST_PRONTA);   // qualquer toque fecha a comemoração...
+        mudar_estado(EST_PRONTA);   // qq botao fecha a tela...
         if (evt == EVT_BT1_CLIQUE || evt == EVT_BT2_CLIQUE) {
-            return;                 // ...e só isso, para não fazer outro café sem querer
+            return;                 // ...e n faz outro cafe sem querer
         }
     }
 
@@ -451,7 +448,7 @@ static void tratar_evento(tipo_evento_t evt){
     case EVT_CMD_PREPARAR: {
         bool duplo = evt == EVT_BT2_LONGO;
         switch (m.estado) {
-        case EST_AQUECENDO:  alternar_fila(duplo); break;   // água fria não extrai: espera na fila
+        case EST_AQUECENDO:  alternar_fila(duplo); break;   // ainda fria: vai p/ fila
         case EST_PRONTA:
         case EST_ERRO:       iniciar_preparo(duplo); break;
         case EST_MANUTENCAO: if (evt == EVT_BT2_CLIQUE) reabastecer(); break;
@@ -465,12 +462,12 @@ static void tratar_evento(tipo_evento_t evt){
     }
 }
 
-// ---------------- atualização periódica ----------------
+// --- parte periodica ---
 
 static void atualizar_periodico(float dt_s){
     int64_t agora = agora_ms();
 
-    // Potenciômetro escolhe a receita (com café na fila, o pedido fica travado)
+    // pot escolhe a receita (trava se tiver cafe na fila)
     bool escolhe_cafe = m.estado == EST_PRONTA || m.estado == EST_ERRO ||
                         (m.estado == EST_AQUECENDO && !m.cafe_na_fila);
     if (escolhe_cafe) {
@@ -489,7 +486,7 @@ static void atualizar_periodico(float dt_s){
         if (antes != zona_repo) ultima_atividade_ms = agora;
     }
 
-    // Página de informação volta sozinha para a principal
+    // pagina de info volta sozinha
     if (m.pagina != PAG_PRINCIPAL && agora >= pagina_ate_ms) {
         m.pagina = PAG_PRINCIPAL;
     }
@@ -525,7 +522,7 @@ static void atualizar_periodico(float dt_s){
         break;
     }
 
-    // Inatividade: aquecendo ou preparando ela está trabalhando
+    // inatividade (aquecendo/preparando n conta)
     bool ociosa = m.estado == EST_PRONTA || m.estado == EST_ERRO ||
                   m.estado == EST_MANUTENCAO || m.estado == EST_CAFE_PRONTO;
     if (ociosa) {
@@ -538,7 +535,7 @@ static void atualizar_periodico(float dt_s){
     }
 }
 
-// Lê o que as outras tasks produziram e publica o que a máquina decidiu
+// le o q as outras tasks escreveram
 static void ler_entradas(void){
     cafeteira_bloquear();
     cafeteira_t *c = cafeteira();
@@ -550,6 +547,7 @@ static void ler_entradas(void){
     cafeteira_liberar();
 }
 
+// publica o q a maquina decidiu
 static void publicar(void){
     m.agua_ml       = estoque.agua_ml;
     m.capsulas      = estoque.capsulas;
@@ -603,8 +601,7 @@ void task_maquina(void *pvParameters){
     }
     mostrar_estoque();
 
-    // Espera a 1ª leitura do DHT11 (até 5 s) antes de aceitar o "liga": assim o
-    // aquecimento já parte da temperatura ambiente medida, e não de um valor padrão.
+    // espera a 1a leitura do DHT11 (max 5s) p/ o aquecimento partir da temp ambiente
     for (int i = 0; i < 50; i++) {
         cafeteira_bloquear();
         bool pronto = cafeteira()->dht_valido;
@@ -612,7 +609,7 @@ void task_maquina(void *pvParameters){
         if (pronto) break;
         vTaskDelay(pdMS_TO_TICKS(100));
     }
-    vTaskDelay(pdMS_TO_TICKS(150));   // dá tempo da task_aquecedor copiar o ambiente
+    vTaskDelay(pdMS_TO_TICKS(150));   // tempo p/ task_aquecedor pegar o ambiente
 
     ultima_atividade_ms = agora_ms();
     publicar();
@@ -637,7 +634,7 @@ void task_maquina(void *pvParameters){
         cafeteira_liberar();
         publicar();
         if (chegou || antes != m.estado) {
-            cafeteira_redesenhar();   // acorda a task_oled na hora (semáforo binário)
+            cafeteira_redesenhar();   // Give no semaforo -> task_oled redesenha
         }
     }
 }

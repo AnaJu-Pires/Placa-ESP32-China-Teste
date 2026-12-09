@@ -1,4 +1,4 @@
-/* rele.c - relé K1. Nível alto no GPIO acende o LED do PC817 (U6), que satura Q3 e energiza a bobina. */
+// rele K1: nivel alto acende o LED do PC817 -> Q3 satura -> bobina liga
 #include "rele.h"
 #include "placa_pinos.h"
 
@@ -11,7 +11,7 @@ esp_err_t rele_configurar(void){
         .intr_type    = GPIO_INTR_DISABLE
     };
     esp_err_t err = gpio_config(&io_conf);
-    rele_definir(false);   // relé começa desligado
+    rele_definir(false);   // comeca desligado
     return err;
 }
 

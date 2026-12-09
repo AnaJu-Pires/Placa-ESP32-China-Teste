@@ -1,23 +1,20 @@
-/*
- * desenhos.c - ilustrações feitas só com as primitivas do driver do OLED
- * (pixel, linha, círculo, retângulo e bitmaps pequenos). 'quadro' é o contador de
- * quadros da task_oled (~10 por segundo) e serve para animar.
- */
+// desenhos do OLED feitos só c/ as funcoes do driver (pixel, linha, circulo, bitmap)
+// 'quadro' = contador de frames da task_oled (~10/s), usado p/ animar
 #include <math.h>
 #include "desenhos.h"
 #include "oled.h"
 
 #define PI_F 3.14159265f
 
-// Deslocamento horizontal da fumaça (uma "onda" de 8 passos)
+// onda da fumaca
 static const int8_t onda[8] = { 0, 1, 1, 1, 0, -1, -1, -1 };
 
-// ---------------- bitmaps (1 = pixel aceso, bit mais significativo à esquerda) ----------------
+// --- bitmaps (1 = aceso, MSB na esquerda) ---
 static const uint8_t bmp_gota[]          = { 0x20, 0x20, 0x70, 0x70, 0xF8, 0xF8, 0x70 };      // 5x7
 static const uint8_t bmp_capsula_cheia[] = { 0xFE, 0xFE, 0x7C, 0x7C, 0x38, 0x38 };            // 7x6
 static const uint8_t bmp_capsula_vazia[] = { 0xFE, 0x82, 0x44, 0x44, 0x28, 0x38 };            // 7x6
 static const uint8_t bmp_chama[2][7]     = { { 0x20, 0x68, 0x78, 0xF8, 0xD8, 0x88, 0x70 },
-                                             { 0x10, 0xB0, 0xF0, 0xF8, 0xD8, 0x88, 0x70 } };  // 5x7 (ponta vazada)
+                                             { 0x10, 0xB0, 0xF0, 0xF8, 0xD8, 0x88, 0x70 } };  // 5x7
 static const uint8_t bmp_coracao[]       = { 0x6C, 0xFE, 0xFE, 0x7C, 0x38, 0x10 };            // 7x6
 static const uint8_t bmp_coracao_mini[]  = { 0x50, 0xF8, 0xF8, 0x70, 0x20 };                  // 5x5
 
@@ -26,7 +23,7 @@ void icone_capsula(int x, int y, bool cheia)   { oled_bitmap(x, y, cheia ? bmp_c
 void icone_chama(int x, int y, uint32_t quadro){ oled_bitmap(x, y, bmp_chama[(quadro / 2) % 2], 5, 7, true); }
 void icone_coracao(int x, int y)               { oled_bitmap(x, y, bmp_coracao, 7, 6, true); }
 
-// Arco de circunferência de 'de' a 'ate' graus (0° = direita, 90° = para baixo)
+// arco de 'de' ate 'ate' graus (0 = direita, 90 = baixo)
 static void arco(int cx, int cy, float r, int de, int ate, bool cor){
     for (int a = de; a <= ate; a += 4) {
         float rad = a * PI_F / 180.0f;
@@ -34,22 +31,22 @@ static void arco(int cx, int cy, float r, int de, int ate, bool cor){
     }
 }
 
-// ---------------- carinhas ----------------
+// --- carinhas ---
 
 void desenho_carinha(int cx, int cy, int r, expressao_t expressao, uint32_t quadro){
     oled_circulo_cheio(cx, cy, r, false);   // apaga o fundo
     oled_circulo(cx, cy, r, true);
 
-    int ex  = r / 3;                 // distância dos olhos ao centro
+    int ex  = r / 3;                 // dist dos olhos
     int ey  = cy - r / 4;
     int er  = r >= 12 ? 2 : 1;       // raio dos olhos
-    bool piscou = (quadro % 45) < 2; // pisca rapidinho de vez em quando
+    bool piscou = (quadro % 45) < 2; // piscada
 
-    // ---- olhos ----
+    // olhos
     switch (expressao) {
     case CARA_DORMINDO:
         for (int lado = -1; lado <= 1; lado += 2) {
-            arco(cx + lado * ex, ey - 1, er + 1, 20, 160, true);   // pálpebra fechada (curva para baixo)
+            arco(cx + lado * ex, ey - 1, er + 1, 20, 160, true);   // olho fechado
         }
         break;
     case CARA_SORRISAO:
@@ -82,7 +79,7 @@ void desenho_carinha(int cx, int cy, int r, expressao_t expressao, uint32_t quad
         break;
     }
 
-    // ---- boca e detalhes ----
+    // boca
     float rb = r * 0.5f;
     switch (expressao) {
     case CARA_FELIZ:
@@ -98,7 +95,7 @@ void desenho_carinha(int cx, int cy, int r, expressao_t expressao, uint32_t quad
         break;
     case CARA_TRISTE: {
         arco(cx, cy + (int)(r * 0.8f), r * 0.4f, 205, 335, true);
-        int y_lagrima = ey + er + 2 + (int)(quadro % 8);         // lágrima escorrendo
+        int y_lagrima = ey + er + 2 + (int)(quadro % 8);         // lagrima
         if (y_lagrima < cy + r - 2) {
             oled_pixel(cx - ex, y_lagrima, true);
             oled_pixel(cx - ex, y_lagrima + 1, true);
@@ -122,17 +119,17 @@ void desenho_carinha(int cx, int cy, int r, expressao_t expressao, uint32_t quad
     }
 }
 
-// ---------------- xícara ----------------
+// --- xicara ---
 
 void desenho_xicara(int x, int y, int nivel_pct, bool vapor, uint32_t quadro){
-    // Alça (dois círculos = traço grosso)
+    // alca (2 circulos p/ ficar grossa)
     oled_circulo(x + 24, y + 15, 4, true);
     oled_circulo(x + 24, y + 15, 3, true);
 
-    // Interior apagado (cobre o pedaço da alça que ficou dentro)
+    // apaga dentro
     oled_retangulo_cheio(x + 1, y + 10, 20, 14, false);
 
-    // Corpo: borda, laterais e fundo arredondado
+    // corpo
     oled_linha_h(x, y + 9, 22, true);
     oled_linha_v(x, y + 9, 13, true);
     oled_linha_v(x + 21, y + 9, 13, true);
@@ -140,7 +137,7 @@ void desenho_xicara(int x, int y, int nivel_pct, bool vapor, uint32_t quadro){
     oled_linha(x + 21, y + 21, x + 18, y + 24, true);
     oled_linha_h(x + 3, y + 24, 16, true);
 
-    // Café dentro, do fundo para cima (14 linhas úteis)
+    // cafe enchendo de baixo p/ cima (14 linhas)
     if (nivel_pct > 0) {
         if (nivel_pct > 100) nivel_pct = 100;
         int linhas = (14 * nivel_pct + 99) / 100;
@@ -149,23 +146,23 @@ void desenho_xicara(int x, int y, int nivel_pct, bool vapor, uint32_t quadro){
             int recuo = yy > y + 21 ? yy - (y + 21) : 0;
             oled_linha_h(x + 1 + recuo, yy, 20 - 2 * recuo, true);
         }
-        // superfície com "crema" ondulando
+        // crema mexendo
         int topo = y + 23 - linhas;
         for (int i = 2; i < 20; i += 3) {
             oled_pixel(x + i + (int)(quadro % 3), topo, true);
         }
     }
 
-    // Pires
+    // pires
     oled_linha_h(x - 4, y + 26, 30, true);
     oled_linha_h(x - 2, y + 27, 26, true);
 
-    // Fumacinha subindo
+    // fumaca
     if (vapor) {
         for (int col = 0; col < 3; col++) {
             int cx = x + 5 + col * 6;
             for (int dy = 0; dy < 8; dy++) {
-                if ((dy + col) % 4 == 3) continue;   // falhas: parece fumaça
+                if ((dy + col) % 4 == 3) continue;   // buracos p/ parecer fumaca
                 oled_pixel(cx + onda[(dy + quadro + col * 3) % 8], y + 7 - dy, true);
             }
         }
@@ -173,14 +170,14 @@ void desenho_xicara(int x, int y, int nivel_pct, bool vapor, uint32_t quadro){
 }
 
 void desenho_gotejando(int x, int y_bico, int y_fim, uint32_t quadro, int intensidade){
-    // Bico (saída de café da máquina)
+    // bico
     oled_retangulo_cheio(x - 5, y_bico - 4, 11, 3, true);
     oled_retangulo_cheio(x - 2, y_bico - 1, 5, 2, true);
 
     int altura = y_fim - y_bico - 2;
     if (altura <= 0) return;
     if (intensidade >= 4) {
-        // vazão alta: fio contínuo de café
+        // vazao alta = fio continuo
         for (int yy = y_bico + 1; yy < y_fim; yy++) {
             if ((yy + quadro) % 7 != 0) oled_pixel(x, yy, true);
         }
@@ -193,7 +190,7 @@ void desenho_gotejando(int x, int y_bico, int y_fim, uint32_t quadro, int intens
     }
 }
 
-// ---------------- instrumentos ----------------
+// --- termometro, barra, tanque ---
 
 void desenho_termometro(int x, int y, int h, int pct){
     if (pct < 0) pct = 0;
@@ -233,12 +230,12 @@ void desenho_tanque(int x, int y, int largura, int altura, int pct, uint32_t qua
     int cheio = util * pct / 100;
     int topo  = y + 2 + util - cheio;
     for (int yy = topo; yy < y + altura - 2; yy++) {
-        // água "pontilhada" para não parecer café
+        // agua pontilhada (p/ n parecer cafe)
         for (int xx = x + 2; xx < x + largura - 2; xx++) {
             if (yy == topo || ((xx + yy) % 2 == 0)) oled_pixel(xx, yy, true);
         }
     }
-    if (cheio > 2) {   // ondinha na superfície
+    if (cheio > 2) {   // ondinha
         for (int xx = x + 2; xx < x + largura - 2; xx++) {
             oled_pixel(xx, topo - 1 + ((xx + (int)quadro) % 4 == 0 ? 0 : 1), true);
         }

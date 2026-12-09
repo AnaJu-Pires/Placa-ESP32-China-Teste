@@ -1,4 +1,4 @@
-# Valores padrão do projeto (aplicados quando o sdkconfig ainda não existe)
+# config padrao (usada qdo ainda n tem sdkconfig)
 CONFIG_IDF_TARGET="esp32"
 CONFIG_FREERTOS_HZ=1000
 CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y

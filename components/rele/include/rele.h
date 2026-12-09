@@ -1,4 +1,4 @@
-/* rele.h - driver do relé K1 (GPIO -> optoacoplador U6 -> transistor Q3 -> bobina 12 V) */
+// rele.h - rele K1 (GPIO -> PC817 U6 -> Q3 -> bobina 12V)
 #pragma once
 
 #include <stdbool.h>

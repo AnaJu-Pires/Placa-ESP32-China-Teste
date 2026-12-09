@@ -1,12 +1,8 @@
 /*
- * task_uart_ext - UART2 no conector J4 (TX = GPIO17 / pino 3, RX = GPIO16 / pino 4)
- *
- * 1) Telemetria: a cada 1 s envia uma linha CSV com o estado da cafeteira
- *    (dá para abrir num conversor USB-serial e plotar no PC, 115200 8N1).
- * 2) Comandos: recebe linhas de texto e transforma em eventos para a task_maquina:
- *      LIGA (acorda do modo economia) | DESLIGA (modo economia) | CAFE | DUPLO | CANCELA | STATUS
- *    O desligamento de verdade é só pela chave DIP (segurança: ninguém liga a resistência
- *    pela serial com a chave geral em OFF).
+ * task_uart_ext - UART2 no J4 (TX=GPIO17, RX=GPIO16), prioridade 1
+ * 1) telemetria: manda 1 linha CSV por segundo (115200 8N1)
+ * 2) comandos: LIGA, DESLIGA (economia), CAFE, DUPLO, CANCELA, STATUS -> viram eventos
+ * obs: desligar de vdd só pela DIP (seguranca)
  */
 #include <stdio.h>
 #include <string.h>

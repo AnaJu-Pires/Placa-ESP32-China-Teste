@@ -1,18 +1,13 @@
 /*
- * Cafeteira de cápsula com FreeRTOS - placa GRUSEMB (Sistemas Embarcados, Etapa 2)
+ * Cafeteira de capsula c/ FreeRTOS - placa GRUSEMB (Sist. Embarcados - Etapa 2)
+ * ESP-IDF 5.5 + ESP32 DevKit 38 pinos
+ * base: nosso projeto anterior (cafeteira-esp32-adaptada)
  *
- * ESP-IDF v5.5.x + FreeRTOS | ESP32 DevKit 38 pinos
- * Baseado no projeto cafeteira-esp32-adaptada (Ana Julia Pires Oliveira), agora
- * com uma task por periférico e todos os periféricos da placa em uso.
- *
- * Organização:
- *   components/<periferico>/  -> drivers (configuração por gpio_config_t e funções de acesso)
- *   main/cafeteira.c          -> estado compartilhado (mutex), filas e semáforo
- *   main/estoque.c            -> água, cápsulas e estatísticas na flash (NVS)
- *   main/tasks/task_*.c       -> uma task por periférico + a máquina de estados
- *   main/ui/                  -> desenhos e telas do OLED
- *
- * A explicação completa está em EXPLICACAO_PROJETO.md.
+ *   components/   -> drivers de cada periferico
+ *   cafeteira.c   -> estado compartilhado (mutex), filas e semaforo
+ *   estoque.c     -> agua/capsulas salvos na flash (NVS)
+ *   tasks/        -> 1 task por periferico + maquina de estados
+ *   ui/           -> telas e desenhos do OLED
  */
 #include <stdio.h>
 #include "freertos/FreeRTOS.h"
@@ -31,7 +26,7 @@
 #include "carga_pwm.h"
 #include "uart_ext.h"
 
-// Pilhas em BYTES no ESP-IDF
+// tam. da pilha (no ESP-IDF é em bytes)
 #define PILHA_PEQUENA  2560
 #define PILHA_MEDIA    3072
 #define PILHA_GRANDE   4096
@@ -61,12 +56,12 @@ void app_main(void){
     printf(" BT1: pagina / cancela (3 s: manutencao)\n");
     printf("=============================================\n");
 
-    // 1) Recursos do RTOS antes de qualquer task (mutex, filas e semáforo)
+    // 1) cria mutex, filas e semaforo ANTES das tasks
     cafeteira_criar_recursos();
-    // 2) Drivers: cada periférico configurado por struct
+    // 2) configura os perifericos
     configurar_perifericos();
 
-    // 3) Tasks. Prioridade: entradas (4) > controle (3) > atuadores (2) > interface (1)
+    // 3) cria as tasks - prioridade: entradas 4 > controle 3 > atuadores 2 > interface 1
     xTaskCreate(task_botoes,        "botoes",   PILHA_MEDIA,   NULL, 4, NULL);
     xTaskCreate(task_maquina,       "maquina",  PILHA_GRANDE,  NULL, 3, NULL);
     xTaskCreate(task_potenciometro, "pot",      PILHA_PEQUENA, NULL, 3, NULL);

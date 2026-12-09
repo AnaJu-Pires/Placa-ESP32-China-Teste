@@ -1,4 +1,4 @@
-/* leds.c - driver dos 3 LEDs da placa */
+// driver dos 3 LEDs
 #include "leds.h"
 #include "placa_pinos.h"
 
@@ -15,7 +15,7 @@ esp_err_t leds_configurar(void){
         .intr_type    = GPIO_INTR_DISABLE
     };
     esp_err_t err = gpio_config(&io_conf);
-    leds_apagar_todos();   // garante que os LEDs iniciem apagados
+    leds_apagar_todos();   // comeca tudo apagado
     return err;
 }
 

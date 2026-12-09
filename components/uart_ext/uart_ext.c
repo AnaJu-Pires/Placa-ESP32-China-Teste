@@ -1,4 +1,4 @@
-/* uart_ext.c - UART2 no conector J4 */
+// UART2 no conector J4
 #include "uart_ext.h"
 #include "placa_pinos.h"
 #include "driver/uart.h"

@@ -1,14 +1,8 @@
 /*
- * task_botoes - SW1 (BT1), SW2 (BT2) e chave DIP SW3
- * Periódica: 10 ms. Debounce por tempo (sem vTaskDelay no meio, nada é perdido) e
- * detecção de clique curto x pressão longa. Cada ação vira um evento na xFilaEventos.
- *
- *   (o significado de cada evento é decidido pela task_maquina)
- *   BT1 curto  -> próxima página do OLED / cancela o café / troca item na manutenção
- *   BT1 3 s    -> entra / sai da manutenção
- *   BT2 curto  -> faz a receita (ou põe na fila / confirma reposição)
- *   BT2 1,5 s  -> receita dupla
- *   Chave DIP  -> chave geral: ON liga, OFF desliga tudo na hora
+ * task_botoes - BT1, BT2 e chave DIP
+ * periodica 10ms, prioridade 4 (a maior)
+ * debounce por tempo + clique curto/longo -> manda evento na xFilaEventos
+ * (quem decide o q cada evento faz é a task_maquina)
  */
 #include <stdio.h>
 #include <stdbool.h>
@@ -23,7 +17,7 @@
 
 typedef struct {
     bool (*ler)(void);         // função do driver
-    int64_t longo_ms;          // 0 = sem pressão longa
+    int64_t longo_ms;          // 0 = n tem longo
     tipo_evento_t evt_clique;
     tipo_evento_t evt_longo;
     bool    bruto;
@@ -33,7 +27,7 @@ typedef struct {
     int64_t apertou_em;
 } botao_t;
 
-// Retorna true quando o nível estável mudou (debounce por tempo)
+// debounce: true qdo o nivel estavel mudou
 static bool debounce(botao_t *b, int64_t agora){
     bool leitura = b->ler();
     if (leitura != b->bruto) {
@@ -52,13 +46,13 @@ static void atualizar_botao(botao_t *b, int64_t agora){
         if (b->estavel) {                         // acabou de apertar
             b->apertou_em    = agora;
             b->longo_enviado = false;
-        } else if (!b->longo_enviado) {           // soltou antes do tempo longo
+        } else if (!b->longo_enviado) {           // soltou antes = clique
             cafeteira_enviar_evento(b->evt_clique);
         }
     }
     if (b->estavel && b->longo_ms > 0 && !b->longo_enviado &&
         agora - b->apertou_em >= b->longo_ms) {
-        b->longo_enviado = true;                  // segurou: evento enviado ainda apertado
+        b->longo_enviado = true;                  // segurou = longo
         cafeteira_enviar_evento(b->evt_longo);
     }
 }
@@ -71,7 +65,7 @@ void task_botoes(void *pvParameters){
                     .evt_clique = EVT_BT2_CLIQUE, .evt_longo = EVT_BT2_LONGO };
     botao_t chave = { .ler = chave_ligada };
 
-    // Botão já apertado no boot não gera clique
+    // botao ja apertado no boot n conta
     botao_t *todos[] = { &bt1, &bt2, &chave };
     for (int i = 0; i < 3; i++) {
         todos[i]->bruto = todos[i]->estavel = todos[i]->ler();
@@ -84,7 +78,7 @@ void task_botoes(void *pvParameters){
     cafeteira_liberar();
     printf("[task_botoes] Chave geral (DIP) no boot: %s\n", chave.estavel ? "ON" : "OFF");
     if (chave.estavel) {
-        cafeteira_enviar_evento(EVT_CHAVE_ON);   // já estava ligada: liga a cafeteira
+        cafeteira_enviar_evento(EVT_CHAVE_ON);   // DIP ja tava ON
     }
 
     TickType_t xUltimoAcordar = xTaskGetTickCount();

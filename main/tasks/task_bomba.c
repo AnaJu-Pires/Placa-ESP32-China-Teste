@@ -1,8 +1,7 @@
 /*
- * task_bomba - PWM da carga no J5 (GPIO32 -> PC817 U1 -> MOSFET Q1)
- * Periódica: 50 ms. Representa a bomba d'água: o duty é proporcional à vazão em mL/s
- * pedida pela task_maquina (100 % = 4,0 mL/s). Aplica uma rampa (soft start) de
- * 5 % a cada 50 ms para não dar tranco na carga.
+ * task_bomba - PWM da carga no J5 (GPIO32), faz o papel da bomba
+ * periodica 50ms, prioridade 2. duty proporcional a vazao (100% = 4 mL/s)
+ * rampa de 5% a cada 50ms (soft start)
  */
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"

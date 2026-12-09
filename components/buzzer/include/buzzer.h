@@ -1,4 +1,4 @@
-/* buzzer.h - driver do buzzer ATIVO (BZ1) acionado pelo transistor Q2 */
+// buzzer.h - buzzer ativo BZ1 (via Q2)
 #pragma once
 
 #include <stdbool.h>

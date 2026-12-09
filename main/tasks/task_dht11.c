@@ -1,8 +1,7 @@
 /*
  * task_dht11 - sensor U2 (GPIO25)
- * Periódica: 2 s (o DHT11 não aceita leituras mais rápidas que 1 s).
- * A temperatura ambiente é a temperatura inicial da água/bloco quando a cafeteira
- * começa a aquecer fria, e é para onde o bloco esfria quando desligada (task_aquecedor).
+ * periodica 2s, prioridade 3 (DHT11 n aceita leitura < 1s)
+ * a temp ambiente vira a temp inicial da agua/bloco
  */
 #include <stdio.h>
 #include "freertos/FreeRTOS.h"
@@ -15,7 +14,7 @@
 #define TENTATIVAS       3
 
 void task_dht11(void *pvParameters){
-    vTaskDelay(pdMS_TO_TICKS(1200));   // o DHT11 precisa de ~1 s depois de energizado
+    vTaskDelay(pdMS_TO_TICKS(1200));   // DHT11 precisa de ~1s p/ estabilizar
     bool primeira = true;
 
     while (1) {

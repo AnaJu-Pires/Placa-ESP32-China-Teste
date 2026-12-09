@@ -297,6 +297,88 @@ confundem.
 Depois de 90 s parada ela entra no modo economia (menos enquanto aquece ou prepara). O OLED
 mostra a contagem nos últimos 30 s. A página **Controles** do OLED tem essa tabela resumida.
 
+## 6.1 Passo a passo: do USB ao café pronto
+
+**0. Antes de ligar:** deixe a chave DIP em **OFF**. Só com USB, a lógica funciona (OLED, LEDs,
+botões, POT, DHT11, UART). **Buzzer, relé e bomba (PWM no J5) só respondem com a fonte de
+bancada de 15–18 V.** Sem ela, o firmware segue igual: a temperatura continua subindo na tela
+(é calculada), só não há clique do relé, bipe nem carga no J5.
+
+**1. Gravou e a placa reiniciou (0 a 3 s)**
+- Monitor serial: o banner com os controles e "Configurando ...: OK" para cada periférico.
+- LEDs: autoteste vermelho, verde e azul (0,2 s cada).
+- OLED: abertura com a xícara enchendo e "CAFETEIRA" (2,5 s).
+- DHT11: primeira leitura cerca de 1,2 s depois de ligar. O serial mostra "Ambiente: 24 C, 61 % UR".
+
+**2. Tela DESLIGADA (chave DIP em OFF)**
+- OLED: carinha dormindo com "Zzz", temperatura e umidade do ambiente, rodapé "Chave DIP: ligar".
+- LEDs: todos apagados.
+- BT1 ou BT2 aqui: o rodapé mostra "Ligue a chave DIP" e nada liga.
+
+**3. Chave DIP em ON: AQUECENDO (cerca de 23 s a partir de 24 °C)**
+- O bloco parte da temperatura do DHT11 e sobe até 86 °C. O rodapé mostra "Água inicial 24°C DHT".
+- OLED: termômetro enchendo, temperatura grande, barra de progresso, "faltam Xs" e carinha concentrada suando. A chama no topo indica a resistência ligada.
+- LEDs: vermelho piscando devagar. Com a fonte: relé ligado direto e 3 bipes.
+- POT: já escolhe a receita (aparece no topo da próxima tela).
+- BT2: põe o café na fila (LED azul acende, rodapé "Café na fila!"). Apertando de novo, tira.
+- BT2 segurado 1,5 s: põe a receita dupla na fila.
+- BT1: passa as páginas de informação. BT1 segurado 3 s: manutenção.
+
+**4. PRONTA (chegou a 86 °C)**
+- Se havia café na fila, ele começa sozinho. Senão: 2 bipes e a tela de pronta.
+- OLED: carinha feliz, nome da receita, volume grande, vazão em mL/s, xícara com fumaça, água e cápsulas no estoque, e o seletor de 4 quadradinhos mostrando a posição do POT.
+- LEDs: verde fixo. O vermelho acende junto quando o termostato religa a resistência (a cada ~8 s, quando o bloco cai abaixo de 84 °C).
+- **POT:** de um extremo ao outro, Ristretto 25 mL → Espresso 40 mL → Lungo 110 mL → Água quente 150 mL.
+- **BT2:** faz a receita. **BT2 segurado 1,5 s:** faz a dupla (dobro de água e 2 cápsulas).
+- **BT1:** páginas Controles → Estoque → Sensores → Números → FreeRTOS → volta. Elas voltam sozinhas depois de 20 s.
+
+**5. PREPARANDO (exemplo: espresso de 40 mL)**
+- 0 a 5 s: "Preparando a cápsula..." com pontinhos animados. A cápsula já foi descontada. A bomba roda a 60 %.
+- 5 a ~25 s: gotas caindo, xícara enchendo, volume em mL, vazão em mL/s, barra e "faltam Xs". LED azul pisca no ritmo da água.
+- **POT:** girando mais de 10 %, ele assume a vazão (0,5 a 4,0 mL/s). Aparece "POT" ao lado da vazão e o tempo restante muda.
+- **BT1:** cancela. Só a água que já saiu é descontada.
+- **Chave DIP em OFF:** desliga tudo na hora, também descontando só a água usada.
+- Serial: uma linha a cada 10 mL ("[EXTRACAO] 10/40 mL | 2.0 mL/s | ...").
+
+**6. CAFÉ PRONTO (4 s)**
+- OLED: carinha sorrindo e depois com olhos de coração, corações subindo, "#8 café". Com a fonte, 4 bipes.
+- LEDs: vermelho → verde → azul girando.
+- Qualquer botão fecha a tela antes dos 4 s. Depois volta para PRONTA.
+
+**7. Faltou água ou cápsula: ERRO**
+- Ao apertar BT2 sem o suficiente: carinha triste e o que faltou ("- água 20/40mL", "- cápsulas 0/1"). LED vermelho fixo.
+- Se o POT for para uma receita que cabe no estoque, volta sozinha para PRONTA ("Tudo certo! BT2").
+- Para repor: **BT1 segurado 3 s**.
+
+**8. MANUTENÇÃO (repor)**
+- Começa em água: tanque com o nível, "+200 mL" grande. LED azul piscando.
+- **POT** escolhe quanto repor (água de 200 em 200 mL até encher; cápsulas de 1 até completar 5).
+- **BT2** confirma (rodapé "+200 mL de água"). **BT1** troca para cápsulas (LED verde piscando).
+- **BT1 segurado 3 s** sai. Se o bloco esfriou, volta para AQUECENDO.
+
+**9. Ficou parada 90 s: ECONOMIA**
+- Nos últimos 30 s, a tela de pronta mostra "Economia em Xs" no rodapé.
+- Desliga a resistência e mostra a carinha dormindo com "Aperte um botão". O verde dá uma piscadinha a cada 3 s.
+- Qualquer botão acorda. Se o bloco ainda está acima de 84 °C, volta direto para PRONTA. Senão, aquece só o que falta.
+
+**10. Reiniciou a placa**
+- Estoque e número de cafés continuam (flash). Se reiniciou no meio de um café, o serial avisa e o café é descartado.
+
+### Resumo: quem seleciona o quê em cada tela
+
+| Tela | POT | BT2 curto | BT2 1,5 s | BT1 curto | BT1 3 s |
+|---|---|---|---|---|---|
+| Desligada | — | aviso "Ligue a chave DIP" | idem | idem | idem |
+| Economia | — | acorda | acorda | acorda | acorda |
+| Aquecendo | receita | café na fila (ou tira) | dupla na fila | próxima página | manutenção |
+| Pronta | receita | faz a receita | faz a dupla | próxima página | manutenção |
+| Preparando | vazão (mL/s) | — | — | cancela | — |
+| Café pronto | — | fecha a tela | faz a dupla | fecha a tela | manutenção |
+| Erro | receita | tenta de novo | tenta a dupla | próxima página | manutenção |
+| Manutenção | quantidade | confirma | — | água ↔ cápsulas | sai |
+
+A **chave DIP** vale em qualquer tela: ON liga, OFF desliga tudo na hora.
+
 ## 7. Roteiro para a apresentação (5 minutos)
 
 1. Ligue com a **fonte de bancada** e o USB, com a chave DIP em OFF. A tela de abertura mostra a

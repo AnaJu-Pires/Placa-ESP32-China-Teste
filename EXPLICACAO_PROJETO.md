@@ -247,13 +247,24 @@ confundem.
 
 ### 5.6 OLED
 
+- **Todas as telas seguem o mesmo gabarito** (definido no topo de `main/ui/telas.c`):
+
+  ```
+  y  0..8   barra do topo: título à esquerda, chama + temperatura do bloco à direita
+  y 11..52  conteúdo: carinha sempre com raio 12 na coluna da esquerda, texto a partir de x=32
+  y 56..63  rodapé: dica dos botões da tela
+  ```
+
+  Os avisos rápidos ("Café na fila!", "+200 mL de água"...) aparecem **no rodapé, no lugar da
+  dica**, em letras invertidas. Assim nunca cobrem a informação da tela.
+- As páginas de informação têm o número da página no canto (ex.: "3/6") e no máximo 5 linhas de
+  texto, com o mesmo espaçamento.
 - Buffer de 1 KB na RAM (128x64 pixels, 1 bit cada). Só a `task_oled` mexe nele.
 - Todos os desenhos são feitos com primitivas: círculo pelo algoritmo do ponto médio, linha por
   Bresenham, arcos com seno e cosseno (boca das carinhas e manômetro) e bitmaps pequenos (gota,
   cápsula, chama, coração).
 - As animações usam o contador de quadros: fumaça com uma onda de 8 passos, gotas caindo na
   velocidade da vazão, carinha piscando, "Zzz" subindo, lágrima escorrendo, corações.
-- Avisos rápidos (por exemplo "Café na fila!") aparecem no rodapé em letras invertidas por 2 s.
 
 ### 5.7 UART no J4
 

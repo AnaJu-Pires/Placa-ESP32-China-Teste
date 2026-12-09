@@ -412,3 +412,124 @@ Para apagar o estoque e as estatísticas: `idf.py -p /dev/ttyUSB0 erase-flash`.
 
 Todos os parâmetros (receitas, vazões, temperaturas, tempos) estão em `main/config_cafeteira.h`.
 Os pinos estão só em `components/placa_pinos/include/placa_pinos.h`.
+
+## 9. Apresentação só com USB (sem a fonte de bancada)
+
+Sem o fusível de entrada, a placa não recebe os 15–18 V. Pelo USB o ESP32 tem 3,3 V, então
+funcionam **OLED, LEDs, botões, chave DIP, potenciômetro, DHT11 e o monitor serial**. Ficam sem
+efeito físico o **buzzer, o relé (resistência) e a bomba (PWM no J5)**, porque eles ficam do
+lado de potência, depois dos optoacopladores.
+
+**O firmware roda exatamente igual.** As tasks do relé, da bomba e do buzzer continuam
+decidindo e mandando sinal para os GPIOs. O que muda é que não há energia do outro lado para
+o relé clicar, o buzzer tocar ou a carga ligar. A temperatura continua subindo na tela,
+porque ela é calculada, não medida.
+
+**Dica para provar que os sinais existem:** com um multímetro entre o GND e o pino do ESP32,
+o **GPIO19 (relé)** mostra 3,3 V quando a chama aparece no OLED e 0 V quando some. O **GPIO32
+(bomba)** mostra uma tensão média que acompanha a vazão: cerca de 1,6 V a 2,0 mL/s (50 %). O
+**GPIO13 (buzzer)** dá um pulso de 3,3 V a cada bipe.
+
+### 9.1 Roteiro da demonstração
+
+| # | O que fazer | O que aparece (USB) | O que dizer sobre a fonte de bancada |
+|---|---|---|---|
+| 1 | Chave DIP em OFF. Conecte o USB e abra o monitor serial | LEDs vermelho, verde e azul em sequência; xícara enchendo no OLED; no serial, cada periférico "OK" e a leitura do DHT11 | "Todos os drivers são configurados por struct (`gpio_config_t`, ADC, I2C, LEDC, UART) antes de criar as tasks." |
+| 2 | Mostre a tela desligada | Carinha dormindo, temperatura e umidade do DHT11 | "O DHT11 é lido a cada 2 s por uma task própria. A temperatura dele é o ponto de partida da água." |
+| 3 | Aperte BT1 ou BT2 | Rodapé "Ligue a chave DIP" | "A chave DIP é o liga/desliga de verdade. Sem ela, nada liga." |
+| 4 | Chave DIP em ON | Tela AQUECENDO: termômetro subindo, chama no topo, LED vermelho piscando | "Com a fonte, aqui o relé K1 fecha e liga a resistência, e o buzzer dá 3 bipes. O relé é isolado por um PC817 e tem diodo de roda livre." |
+| 5 | Gire o POT de ponta a ponta | Receita muda no topo da próxima tela (e no serial) | "O POT é lido pelo ADC1 com média de 16 amostras e histerese, para não trocar sozinho." |
+| 6 | Aperte BT2 durante o aquecimento | LED azul acende, rodapé "Café na fila!" | "O botão não chama a função direto: ele manda um evento pela fila." |
+| 7 | Espere chegar a 86 °C | Tela PRONTA, LED verde. O café da fila começa sozinho | "Com a fonte, o termostato liga e desliga o relé entre 84 e 86 °C. Veja o LED vermelho e a chama acendendo de vez em quando: é o sinal do relé." |
+| 8 | Durante o café, gire o POT | Vazão em mL/s muda, aparece "POT", o tempo restante muda, LED azul pisca no ritmo | "Com a fonte, a bomba no J5 receberia PWM proporcional: 2,0 mL/s é 50 %, 4,0 mL/s é 100 %." |
+| 9 | Espere terminar | Carinha com corações, LEDs girando, "#N café" | "Com a fonte, o buzzer toca a música de café pronto. A água e a cápsula foram gravadas na flash." |
+| 10 | BT1 algumas vezes | Páginas: Controles, Estoque, Sensores, Números, FreeRTOS | Na página **Sensores**: "Resistência LIGADA/desligada e Bomba X % são os comandos que estão indo para os GPIOs." Na **FreeRTOS**: "o número de tasks inclui as 10 da cafeteira e as do sistema, como as IDLE de cada núcleo." |
+| 11 | BT1 segurado 3 s, repor com POT e BT2 | Tela de manutenção | "Pressão longa é medida dentro da task dos botões, sem travar nada." |
+| 12 | Faça um café e passe a chave DIP para OFF no meio | Tudo desliga na hora | "Com a fonte, a resistência e a bomba seriam cortadas na mesma hora. Só a água que já saiu é descontada." |
+| 13 | Aperte o botão EN (reset) da placa | Estoque e número de cafés continuam | "Fica tudo salvo na NVS, a memória flash do ESP32." |
+
+### 9.2 Explicação do código (para falar ao professor)
+
+**Ideia geral:** cada periférico tem uma task, e uma task central, a `task_maquina`, decide
+tudo. As tasks conversam por **duas filas**, **um semáforo binário** e **um mutex**. A máquina
+nunca mexe direto num pino: ela só decide ("resistência ligada", "bomba a 50 %"), e a task do
+periférico aplica.
+
+**As tasks (criadas em `main/main.c`)**
+
+| Task | Prioridade | O que faz, em uma frase |
+|---|---|---|
+| `task_botoes` | 4 (a maior) | A cada 10 ms lê BT1, BT2 e a chave DIP, faz o debounce e manda eventos para a fila |
+| `task_maquina` | 3 | O cérebro: espera eventos na fila e, a cada 50 ms, atualiza aquecimento, café e inatividade |
+| `task_potenciometro` | 3 | A cada 50 ms lê o POT (média de 16 leituras) |
+| `task_dht11` | 3 | A cada 2 s lê temperatura e umidade |
+| `task_aquecedor` | 2 | A cada 100 ms calcula a temperatura do bloco e liga ou desliga o relé (termostato) |
+| `task_bomba` | 2 | A cada 50 ms aplica o PWM da bomba com rampa suave |
+| `task_leds` | 2 | A cada 50 ms escolhe o padrão dos LEDs pelo estado |
+| `task_buzzer` | 2 | Fica dormindo na fila de sons e toca quando chega um pedido |
+| `task_uart_ext` | 1 | Manda os dados a cada 1 s pelo J4 e recebe comandos |
+| `task_oled` | 1 (a menor) | Desenha a tela umas 10 vezes por segundo |
+
+**Por que essas prioridades:** o botão (4) nunca pode ser perdido. A máquina (3) decide logo
+em seguida. Os atuadores (2) aplicam. A tela (1) é a mais lenta, porque mandar um quadro pelo
+I2C leva uns 25 ms, então ela pode esperar.
+
+**Os recursos do RTOS (criados em `main/cafeteira.c`, antes das tasks)**
+
+```c
+xMutexEstado  = xSemaphoreCreateMutex();                              // protege o estado
+xFilaEventos  = xQueueCreate(TAMANHO_FILA_EVENTOS, sizeof(evento_t)); // botões -> máquina
+xFilaSons     = xQueueCreate(TAMANHO_FILA_SONS, sizeof(som_t));       // qualquer -> buzzer
+xSemaforoTela = xSemaphoreCreateBinary();                             // máquina -> OLED
+```
+
+- **Fila de eventos (10 posições):** botões, chave DIP e UART colocam um evento, e a máquina
+  tira. Se a máquina estiver ocupada, o clique espera na fila e não se perde.
+- **Fila de sons (6 posições):** quem quer um bipe só coloca o pedido e segue a vida. A
+  `task_buzzer` fica bloqueada em `xQueueReceive(xFilaSons, &som, portMAX_DELAY)` e só acorda
+  quando chega um som.
+- **Semáforo binário da tela:** quando algo muda, a máquina dá um `xSemaphoreGive` e a
+  `task_oled`, que estava esperando no `xSemaphoreTake`, redesenha na hora.
+- **Mutex do estado:** a struct `cafeteira_t` é lida por várias tasks. O mutex garante que
+  ninguém leia um valor pela metade enquanto outra task escreve. Cada campo tem uma única task
+  que escreve nele.
+
+**O caminho de um clique, do botão até a tela**
+
+1. **`task_botoes`** percebe que BT2 ficou apertado por 40 ms (debounce) e foi solto:
+   ```c
+   cafeteira_enviar_evento(b->evt_clique);   // por dentro: xQueueSend(xFilaEventos, &evento, 0)
+   ```
+2. **`task_maquina`** estava dormindo na fila, sem gastar CPU, e acorda com o evento:
+   ```c
+   bool chegou = xQueueReceive(xFilaEventos, &evento, pdMS_TO_TICKS(PERIODO_MAQUINA_MS)) == pdTRUE;
+   if (chegou) tratar_evento(evento.tipo);
+   ```
+   O timeout de 50 ms faz a mesma task também cuidar do que depende do tempo.
+3. A máquina decide "fazer café": desconta a cápsula, grava na flash e muda o estado.
+4. Ela **publica** a decisão no estado compartilhado, protegido pelo mutex:
+   ```c
+   cafeteira_bloquear();      // xSemaphoreTake(xMutexEstado, portMAX_DELAY)
+   c->estado = m.estado;  c->bomba_duty_alvo = m.bomba_duty_alvo;  /* ... */
+   cafeteira_liberar();       // xSemaphoreGive(xMutexEstado)
+   ```
+5. Pede um som pela fila (`cafeteira_tocar(SOM_CONFIRMAR)`) e avisa a tela pelo semáforo:
+   ```c
+   cafeteira_redesenhar();    // xSemaphoreGive(xSemaforoTela)
+   ```
+6. **`task_oled`** acorda na hora, copia o estado com o mutex e desenha com a cópia:
+   ```c
+   xSemaphoreTake(xSemaforoTela, pdMS_TO_TICKS(QUADRO_MS));
+   cafeteira_copiar(&copia);
+   telas_desenhar(&copia, quadro++);
+   ```
+   Desenhar com uma cópia evita segurar o mutex durante os 25 ms do I2C.
+7. Ao mesmo tempo, **`task_bomba`** lê `bomba_duty_alvo` e aplica o PWM no GPIO32, e
+   **`task_leds`** passa o LED azul a piscar. Nenhuma delas sabe que o pedido veio de um botão.
+
+**Frases curtas para fechar**
+- "As tasks periódicas usam `vTaskDelayUntil`, que mantém o período exato sem acumular atraso."
+- "A UART manda comandos na mesma fila dos botões, então a máquina não sabe se o pedido veio do
+  botão ou do computador. Isso é o desacoplamento do RTOS."
+- "Se eu tirar a fonte, como hoje, o código não muda nada: só falta energia do lado de potência."
+

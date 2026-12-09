@@ -31,9 +31,6 @@ void desenho_termometro(int x, int y, int h, int pct);
 // Barra de progresso com borda
 void desenho_barra(int x, int y, int largura, int altura, int pct);
 
-// Manômetro em arco (meia-lua) com ponteiro: valor de 0 a maximo
-void desenho_manometro(int cx, int cy, int r, int valor, int maximo);
-
 // Ícones pequenos 7x8
 void icone_gota(int x, int y);
 void icone_capsula(int x, int y, bool cheia);

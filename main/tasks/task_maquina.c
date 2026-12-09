@@ -171,7 +171,6 @@ static void iniciar_preparo(bool duplo){
     m.vazao_ml_s      = 0;
     m.vazao_alvo_ml_s = cafe_vazao_ml_s(m.cafe);
     m.vazao_pelo_pot  = false;
-    m.pressao_bar     = 0;
     m.fase            = cafe_pressuriza(m.cafe) ? FASE_PRESSURIZANDO : FASE_EXTRAINDO;
     volume_gravado    = 0;
     pot_inicio_pct    = m.pot_pct;
@@ -226,7 +225,6 @@ static void atualizar_preparo(float dt_s){
 
     if (m.fase == FASE_PRESSURIZANDO) {
         int64_t passou = agora - inicio_fase_ms;
-        m.pressao_bar     = (int)(PRESSAO_MAX_BAR * passou / PRE_INFUSAO_MS);
         m.bomba_duty_alvo = 60;
         m.preparo_restante_s = (int)((PRE_INFUSAO_MS - passou) / 1000) +
                                (int)(m.volume_alvo_ml / m.vazao_alvo_ml_s) + 1;
@@ -256,7 +254,6 @@ static void atualizar_preparo(float dt_s){
     }
     m.volume_ml      += m.vazao_ml_s * dt_s;               // integra mL/s no tempo
     m.bomba_duty_alvo = (int)(m.vazao_alvo_ml_s * 1000) / VAZAO_MAX_DECIMOS;   // % do PWM
-    m.pressao_bar     = 9 + (int)(m.vazao_ml_s * 1.5f);
     float falta = m.volume_alvo_ml - m.volume_ml;
     m.preparo_restante_s = (int)(falta / (m.vazao_alvo_ml_s > 0.1f ? m.vazao_alvo_ml_s : 0.1f) + 0.99f);
 
@@ -578,7 +575,6 @@ static void publicar(void){
     c->vazao_ml_s         = m.vazao_ml_s;
     c->vazao_alvo_ml_s    = m.vazao_alvo_ml_s;
     c->vazao_pelo_pot     = m.vazao_pelo_pot;
-    c->pressao_bar        = m.pressao_bar;
     c->preparo_restante_s = m.preparo_restante_s;
     c->item_repor         = m.item_repor;
     c->opcao_repor        = m.opcao_repor;

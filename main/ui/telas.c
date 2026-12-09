@@ -186,12 +186,15 @@ static void tela_preparando(const cafeteira_t *c, uint32_t quadro){
     if (c->fase == FASE_PRESSURIZANDO) {
         desenho_gotejando(bico_x, bico_y, bico_y, quadro, 0);
         desenho_xicara(xic_x, xic_y, 0, false, quadro);
-        oled_texto(40, linha_y(0), "Pressurizando", 1, true);
-        desenho_manometro(84, 40, 17, c->pressao_bar, PRESSAO_MAX_BAR);
-        snprintf(txt, sizeof(txt), "%d bar", c->pressao_bar);
-        oled_texto(84 - oled_texto_largura(txt, 1) / 2, 44, txt, 1, true);
-        snprintf(txt, sizeof(txt), "%ds  BT1 cancela", c->preparo_restante_s);
-        rodape(c, txt);
+        // Fase inicial (bomba enchendo o circuito antes da 1ª gota): só o que o usuário precisa saber
+        oled_texto(40, linha_y(0), "Preparando a", 1, true);
+        oled_texto(40, linha_y(1), "capsula...", 1, true);
+        for (int i = 0; i < 3; i++) {                     // três pontinhos animados
+            if ((quadro / 3) % 4 > (uint32_t)i) oled_circulo_cheio(44 + i * 8, 34, 2, true);
+        }
+        snprintf(txt, sizeof(txt), "faltam %ds", c->preparo_restante_s);
+        oled_texto(40, 45, txt, 1, true);
+        rodape(c, "BT1 cancela");
         return;
     }
 
@@ -207,7 +210,7 @@ static void tela_preparando(const cafeteira_t *c, uint32_t quadro){
     snprintf(txt, sizeof(txt), "%.1f mL/s%s", c->vazao_ml_s, c->vazao_pelo_pot ? " POT" : "");
     oled_texto(40, 28, txt, 1, true);
     desenho_barra(40, 37, 86, 6, pct);
-    snprintf(txt, sizeof(txt), "%ds %dbar %d%%", c->preparo_restante_s, c->pressao_bar, c->bomba_duty);
+    snprintf(txt, sizeof(txt), "faltam %ds", c->preparo_restante_s);
     oled_texto(40, 45, txt, 1, true);
     rodape(c, "BT1 cancela");
 }
@@ -305,13 +308,11 @@ static void pagina_estoque(const cafeteira_t *c, uint32_t quadro){
     for (int i = 0; i < CAPSULAS_MAX; i++) {
         icone_capsula(COLUNA_TEXTO_X + i * 10, linha_y(1) + 1, i < c->capsulas);
     }
-    oled_texto(COLUNA_TEXTO_X, linha_y(3), "Da para fazer:", 1, true);
-    int r = c->agua_ml / RISTRETTO_ML, e = c->agua_ml / ESPRESSO_ML, l = c->agua_ml / LUNGO_ML;
-    int a = c->agua_ml / AGUA_QUENTE_ML;   // água quente não gasta cápsula
-    if (r > c->capsulas) r = c->capsulas;
-    if (e > c->capsulas) e = c->capsulas;
-    if (l > c->capsulas) l = c->capsulas;
-    snprintf(txt, sizeof(txt), "R%d E%d L%d Agua%d", r % 10, e % 10, l % 10, a % 10);
+    // Quantas vezes ainda dá para fazer a receita escolhida no POT
+    oled_texto(COLUNA_TEXTO_X, linha_y(3), "Ainda da para:", 1, true);
+    int vezes = c->agua_ml / cafe_volume_ml(c->cafe);
+    if (cafe_capsulas(c->cafe) > 0 && c->capsulas < vezes) vezes = c->capsulas;
+    snprintf(txt, sizeof(txt), "%d x %s", vezes, cafe_nome(c->cafe));
     oled_texto(COLUNA_TEXTO_X, linha_y(4), txt, 1, true);
     rodape(c, "BT1: proxima >");
 }
@@ -327,9 +328,9 @@ static void pagina_sensores(const cafeteira_t *c, uint32_t quadro){
     oled_texto(0, linha_y(0), txt, 1, true);
     snprintf(txt, sizeof(txt), "Bloco %.1f" OLED_GRAU "C / %d", c->temp_bloco_c, (int)TEMP_ALVO_C);
     oled_texto(0, linha_y(1), txt, 1, true);
-    snprintf(txt, sizeof(txt), "Rele K1 %s", c->rele_ligado ? "LIGADO" : "desligado");
+    snprintf(txt, sizeof(txt), "Resistencia %s", c->rele_ligado ? "LIGADA" : "desligada");
     oled_texto(0, linha_y(2), txt, 1, true);
-    snprintf(txt, sizeof(txt), "PWM J5 %d%%  POT %d%%", c->bomba_duty, c->pot_pct);
+    snprintf(txt, sizeof(txt), "Bomba %d%%  POT %d%%", c->bomba_duty, c->pot_pct);
     oled_texto(0, linha_y(3), txt, 1, true);
     snprintf(txt, sizeof(txt), "Chave DIP %s", c->chave_geral ? "ON" : "OFF");
     oled_texto(0, linha_y(4), txt, 1, true);
@@ -348,27 +349,19 @@ static void pagina_estatisticas(const cafeteira_t *c, uint32_t quadro){
     oled_texto(0, linha_y(2), txt, 1, true);
     snprintf(txt, sizeof(txt), "Economia em %ds", c->inativo_restante_s);
     oled_texto(0, linha_y(3), txt, 1, true);
-    snprintf(txt, sizeof(txt), "UART tx %lu  cmd %lu", (unsigned long)c->uart_linhas_enviadas,
-             (unsigned long)c->uart_comandos);
-    oled_texto(0, linha_y(4), txt, 1, true);
     rodape(c, "BT1: proxima >");
 }
 
 static void pagina_rtos(const cafeteira_t *c, uint32_t quadro){
     char txt[40];
     topo_pagina(c, "FreeRTOS", PAG_RTOS, quadro);
-    snprintf(txt, sizeof(txt), "Tasks %u  Tick %dHz", (unsigned)uxTaskGetNumberOfTasks(),
-             configTICK_RATE_HZ);
+    snprintf(txt, sizeof(txt), "Tasks rodando: %u", (unsigned)uxTaskGetNumberOfTasks());
     oled_texto(0, linha_y(0), txt, 1, true);
-    snprintf(txt, sizeof(txt), "Heap livre %luB", (unsigned long)esp_get_free_heap_size());
+    snprintf(txt, sizeof(txt), "Memoria livre: %luKB", (unsigned long)(esp_get_free_heap_size() / 1024));
     oled_texto(0, linha_y(1), txt, 1, true);
-    snprintf(txt, sizeof(txt), "Heap minimo %luB", (unsigned long)esp_get_minimum_free_heap_size());
-    oled_texto(0, linha_y(2), txt, 1, true);
     int s = (int)(agora_ms() / 1000);
-    snprintf(txt, sizeof(txt), "Uptime %02d:%02d:%02d", s / 3600, (s / 60) % 60, s % 60);
-    oled_texto(0, linha_y(3), txt, 1, true);
-    snprintf(txt, sizeof(txt), "Pilha OLED %uB", (unsigned)uxTaskGetStackHighWaterMark(NULL));
-    oled_texto(0, linha_y(4), txt, 1, true);
+    snprintf(txt, sizeof(txt), "Placa ligada %02d:%02d:%02d", s / 3600, (s / 60) % 60, s % 60);
+    oled_texto(0, linha_y(2), txt, 1, true);
     rodape(c, "BT1: volta ao inicio");
 }
 

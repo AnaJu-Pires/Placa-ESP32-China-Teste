@@ -29,7 +29,6 @@
 
 // ---------------- extração ----------------
 #define PRE_INFUSAO_MS       5000   // bomba pressurizando a cápsula antes da 1ª gota
-#define PRESSAO_MAX_BAR      15     // pressão nominal da bomba (Nespresso: 19 bar de pico)
 #define VAZAO_MIN_DECIMOS    5      // 0,5 mL/s: limite do ajuste pelo potenciômetro
 #define VAZAO_MAX_DECIMOS    40     // 4,0 mL/s: vazão com a bomba a 100 % de PWM
 #define ACELERACAO_VAZAO     2.0f   // mL/s por segundo: a vazão sobe/desce suave (rampa)
